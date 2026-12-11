@@ -244,6 +244,28 @@
             opacity: 0.4;
             cursor: not-allowed;
         }
+
+        /* Sketch Mode Overlay */
+        #sketch-overlay {
+            background: rgba(6, 9, 15, 0.96);
+        }
+        #sketch-canvas {
+            cursor: crosshair;
+            touch-action: none;
+        }
+        .sketch-pill {
+            background: rgba(17, 24, 39, 0.92);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 18px 36px -14px rgba(0, 0, 0, 0.75);
+        }
+        .sketch-divider {
+            width: 1px;
+            height: 16px;
+            background: rgba(71, 85, 105, 0.7);
+            margin: 0 2px;
+        }
     </style>
 </head>
 <body class="relative w-screen h-screen overflow-hidden select-none">
@@ -340,6 +362,14 @@
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/>
                 </svg>
                 <span>Explode</span>
+            </button>
+
+            <!-- Sketch Mode Toggle -->
+            <button id="btn-sketch-toggle" class="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-300 hover:text-white bg-slate-800/70 hover:bg-slate-800 border border-slate-700/80 transition flex items-center gap-1.5" title="2D Sketch Mode: draw a profile, fillet corners, extrude to solid">
+                <svg class="w-3.5 h-3.5 text-fuchsia-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/>
+                </svg>
+                <span class="hidden sm:inline">Sketch</span>
             </button>
 
             <!-- Grid Toggle -->
@@ -483,6 +513,61 @@
             <div class="px-3.5 py-2 bg-slate-950/80 border-t border-slate-800/80 text-[10px] font-mono text-slate-400">Primitive bodies slice, explode &amp; measure like imported parts</div>
         </div>
     </aside>
+
+
+    <!-- SKETCH MODE OVERLAY: 2D Profile Drawing, Fillet & Extrude -->
+    <div id="sketch-overlay" class="fixed inset-0 z-40 hidden">
+        <canvas id="sketch-canvas" class="absolute inset-0 w-full h-full"></canvas>
+
+        <!-- Tool Palette -->
+        <div class="sketch-pill rounded-xl px-2 py-1.5 absolute top-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 flex-wrap justify-center max-w-[95vw]">
+            <button data-sketch-tool="select" class="sketch-tool-btn px-2 py-1 rounded-md text-[11px] font-medium bg-slate-800/80 text-slate-300 border border-slate-700 transition">Select</button>
+            <button data-sketch-tool="line" class="sketch-tool-btn px-2 py-1 rounded-md text-[11px] font-medium bg-slate-800/80 text-slate-300 border border-slate-700 transition">Line</button>
+            <button data-sketch-tool="rect" class="sketch-tool-btn px-2 py-1 rounded-md text-[11px] font-medium bg-slate-800/80 text-slate-300 border border-slate-700 transition">Rect</button>
+            <button data-sketch-tool="circle" class="sketch-tool-btn px-2 py-1 rounded-md text-[11px] font-medium bg-slate-800/80 text-slate-300 border border-slate-700 transition">Circle</button>
+            <button data-sketch-tool="arc" class="sketch-tool-btn px-2 py-1 rounded-md text-[11px] font-medium bg-slate-800/80 text-slate-300 border border-slate-700 transition">Arc</button>
+            <button data-sketch-tool="ellipse" class="sketch-tool-btn px-2 py-1 rounded-md text-[11px] font-medium bg-slate-800/80 text-slate-300 border border-slate-700 transition">Ellipse</button>
+            <button data-sketch-tool="polygon" class="sketch-tool-btn px-2 py-1 rounded-md text-[11px] font-medium bg-slate-800/80 text-slate-300 border border-slate-700 transition">Polygon</button>
+            <button data-sketch-tool="fillet" class="sketch-tool-btn px-2 py-1 rounded-md text-[11px] font-medium bg-slate-800/80 text-slate-300 border border-slate-700 transition">Fillet</button>
+            <div class="sketch-divider"></div>
+            <button id="btn-sketch-undo" class="px-2 py-1 rounded-md text-[11px] font-medium text-slate-300 hover:text-white bg-slate-800/80 border border-slate-700 transition">Undo</button>
+            <button id="btn-sketch-close-path" class="px-2 py-1 rounded-md text-[11px] font-medium text-emerald-300 hover:text-emerald-200 bg-slate-800/80 border border-slate-700 transition">Close Path</button>
+            <button id="btn-sketch-clear" class="px-2 py-1 rounded-md text-[11px] font-medium text-slate-300 hover:text-white bg-slate-800/80 border border-slate-700 transition">Clear</button>
+        </div>
+
+        <!-- Right Controls -->
+        <div class="sketch-pill rounded-xl px-3 py-2 absolute top-3 right-3 z-10 flex flex-col gap-2 w-[190px]">
+            <div class="flex items-center justify-between">
+                <span class="text-[10px] font-mono uppercase tracking-wider text-slate-400">Sketch Plane XY (mm)</span>
+            </div>
+            <label class="flex items-center justify-between text-[11px] text-slate-300">
+                <span>Fillet radius</span>
+                <input id="sketch-fillet-radius" type="number" value="6" min="0.1" step="0.5" class="cad-num" style="width:64px">
+            </label>
+            <label class="flex items-center justify-between text-[11px] text-slate-300">
+                <span>Extrude depth</span>
+                <input id="sketch-depth" type="number" value="20" min="0.5" step="1" class="cad-num" style="width:64px">
+            </label>
+            <label class="flex items-center justify-between text-[11px] text-slate-300">
+                <span>Body color</span>
+                <input id="sketch-color" type="color" value="#38bdf8" class="cad-color">
+            </label>
+            <label class="flex items-center justify-between text-[11px] text-slate-300 cursor-pointer">
+                <span>Snap to grid</span>
+                <input id="sketch-snap" type="checkbox" checked class="w-4 h-4 accent-cyan-500 rounded cursor-pointer">
+            </label>
+            <button id="btn-sketch-extrude" class="mt-0.5 py-1.5 rounded-lg text-[11px] font-semibold bg-gradient-to-r from-fuchsia-500 to-purple-600 hover:from-fuchsia-400 hover:to-purple-500 text-slate-950 shadow-lg shadow-fuchsia-500/20 transition active:scale-[0.98]">Extrude &rarr; 3D Solid</button>
+            <button id="btn-sketch-exit" class="py-1.5 rounded-lg text-[11px] font-medium bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">Exit Sketch (Esc)</button>
+        </div>
+
+        <!-- Status Bar -->
+        <div class="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 max-w-[92vw]">
+            <div class="sketch-pill rounded-full px-4 py-1.5 flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-fuchsia-400 animate-pulse flex-shrink-0"></span>
+                <span id="sketch-status" class="text-[11px] font-mono text-slate-200 truncate">Select: drag bodies or vertices &mdash; scroll zooms, right-drag pans</span>
+            </div>
+        </div>
+    </div>
 
     <!-- RIGHT FLOATING DOCK: Cross-Section & Slicing Inspector -->
     <aside id="panel-inspector" class="fixed top-20 right-3 bottom-4 w-80 sm:w-[336px] z-30 flex flex-col pointer-events-none">
@@ -2651,6 +2736,7 @@
             // Keyboard Shortcuts
             window.addEventListener('keydown', (e) => {
                 if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+                if (window.SketchAPI && SketchAPI.isActive()) return;
                 const key = e.key.toLowerCase();
                 if (key === 'c') {
                     setSliceEnabled(!state.sliceEnabled);
@@ -2730,6 +2816,730 @@
 
         // Start Application on Window Load
         window.onload = init;
+    </script>
+
+    <script>
+        /***********************************************************************
+         * SKETCH MODE // 2D PROFILE DRAWING WITH FILLET & EXTRUDE TO SOLID
+         ***********************************************************************/
+        (function () {
+            const SKETCH_TOOLS = ['select', 'line', 'rect', 'circle', 'arc', 'ellipse', 'polygon', 'fillet'];
+            const S = {
+                active: false,
+                tool: 'select',
+                elements: [],
+                selectedId: null,
+                undoStack: [],
+                scale: 4,               // px per mm
+                viewX: 0, viewY: 0,     // world coords at screen center
+                drawing: null,          // in-progress chain points
+                dragState: null,
+                filletRadius: 6,
+                extrudeDepth: 20,
+                snap: true,
+                color: '#38bdf8',
+                nextId: 1,
+                extrusionCount: 0
+            };
+            let canvas, ctx, statusEl, dpr = 1;
+
+            window.SketchAPI = { isActive: () => S.active };
+
+            // ---------- helpers ----------
+            const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+            const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y });
+            const norm = (v) => { const l = Math.hypot(v.x, v.y) || 1; return { x: v.x / l, y: v.y / l }; };
+
+            function toWorld(e) {
+                const rect = canvas.getBoundingClientRect();
+                const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+                return {
+                    x: S.viewX + (sx - rect.width / 2) / S.scale,
+                    y: S.viewY - (sy - rect.height / 2) / S.scale
+                };
+            }
+            function toScreen(w) {
+                const rect = canvas.getBoundingClientRect();
+                return {
+                    x: rect.width / 2 + (w.x - S.viewX) * S.scale,
+                    y: rect.height / 2 - (w.y - S.viewY) * S.scale
+                };
+            }
+            function snapPoint(w) {
+                if (!S.snap || toolIsFree()) return w;
+                return { x: Math.round(w.x), y: Math.round(w.y) };
+            }
+            function toolIsFree() { return false; }
+
+            function pushUndo() {
+                S.undoStack.push(JSON.stringify(S.elements));
+                if (S.undoStack.length > 60) S.undoStack.shift();
+                setStatus('Ready');
+            }
+            function undo() {
+                if (!S.undoStack.length) { setStatus('Nothing to undo'); return; }
+                S.elements = JSON.parse(S.undoStack.pop());
+                S.selectedId = null;
+                render();
+                setStatus('Undo');
+            }
+
+            function setStatus(text) { if (statusEl) statusEl.textContent = text; }
+
+            // ---------- element creation ----------
+            function addElement(el) {
+                el.id = S.nextId++;
+                S.elements.push(el);
+                return el;
+            }
+            function getElement(id) { return S.elements.find(el => el.id === id); }
+
+            function makeRectChain(a, b) {
+                return {
+                    type: 'chain', closed: true,
+                    pts: [ { x: a.x, y: a.y }, { x: b.x, y: a.y }, { x: b.x, y: b.y }, { x: a.x, y: b.y } ]
+                };
+            }
+            function circleLoop(c, r, n = 72) {
+                const pts = [];
+                for (let i = 0; i < n; i++) {
+                    const a = (i / n) * Math.PI * 2;
+                    pts.push({ x: c.x + Math.cos(a) * r, y: c.y + Math.sin(a) * r });
+                }
+                return pts;
+            }
+            function ellipseLoop(c, rx, ry, n = 72) {
+                const pts = [];
+                for (let i = 0; i < n; i++) {
+                    const a = (i / n) * Math.PI * 2;
+                    pts.push({ x: c.x + Math.cos(a) * rx, y: c.y + Math.sin(a) * ry });
+                }
+                return pts;
+            }
+            function arcSamples(c, r, a0, a1, n = 48) {
+                let delta = a1 - a0;
+                while (delta <= 0) delta += Math.PI * 2;
+                while (delta > Math.PI * 2) delta -= Math.PI * 2;
+                const pts = [];
+                for (let i = 0; i <= n; i++) {
+                    const a = a0 + delta * (i / n);
+                    pts.push({ x: c.x + Math.cos(a) * r, y: c.y + Math.sin(a) * r });
+                }
+                return pts;
+            }
+
+            // ---------- fillet ----------
+            function filletCorner(chain, idx, radius) {
+                const pts = chain.pts;
+                const closed = chain.closed;
+                const isWrapStart = closed && idx === 0;
+                const isWrapEnd = closed && idx === pts.length - 1;
+                const ip = isWrapStart ? pts.length - 1 : idx - 1;
+                const inext = isWrapEnd ? 0 : idx + 1;
+                if (ip < 0 || inext >= pts.length) return false;
+
+                const v = pts[idx], p = pts[ip], n = pts[inext];
+                const u = norm(sub(v, p)), w = norm(sub(n, v));
+                const dot = Math.max(-1, Math.min(1, u.x * w.x + u.y * w.y));
+                const theta = Math.acos(dot);
+                if (theta < 1e-3 || theta > Math.PI - 1e-3) return false;
+
+                let t = radius / Math.tan(theta / 2);
+                const maxT = Math.min(dist(p, v), dist(v, n)) * 0.49;
+                if (t > maxT) { t = maxT; radius = t * Math.tan(theta / 2); }
+                if (radius < 1e-4) return false;
+
+                const t1 = { x: v.x - u.x * t, y: v.y - u.y * t };
+                const t2 = { x: v.x + w.x * t, y: v.y + w.y * t };
+                const bis = norm({ x: w.x - u.x, y: w.y - u.y });
+                const d = radius / Math.sin(theta / 2);
+                const c = { x: v.x + bis.x * d, y: v.y + bis.y * d };
+                const a0 = Math.atan2(t1.y - c.y, t1.x - c.x);
+                const a1 = Math.atan2(t2.y - c.y, t2.x - c.x);
+
+                const N = 24;
+                let best = null;
+                for (const dir of [1, -1]) {
+                    let delta = (a1 - a0) * dir;
+                    while (delta < 0) delta += Math.PI * 2;
+                    while (delta > Math.PI * 2) delta -= Math.PI * 2;
+                    const samples = [];
+                    for (let i = 1; i < N; i++) {
+                        const a = a0 + dir * delta * (i / N);
+                        samples.push({ x: c.x + Math.cos(a) * radius, y: c.y + Math.sin(a) * radius });
+                    }
+                    const mid = samples[Math.floor(N / 2) - 1];
+                    const dv = dist(mid, v);
+                    if (!best || dv < best.dv) best = { samples, dv };
+                }
+                pts.splice(idx, 1, t1, ...best.samples, t2);
+                return true;
+            }
+
+            function findFilletTarget(w) {
+                const tol = 10 / S.scale;
+                let best = null;
+                S.elements.forEach(el => {
+                    if (el.type !== 'chain') return;
+                    const n = el.pts.length;
+                    const last = el.closed ? n : n - 1;
+                    for (let i = 0; i < last; i++) {
+                        if (!el.closed && (i === 0 || i === n - 1)) continue;
+                        const d = dist(el.pts[i], w);
+                        if (d < tol && (!best || d < best.d)) best = { el, idx: i, d };
+                    }
+                });
+                return best;
+            }
+
+            // ---------- hit testing / selection ----------
+            function distToSegment(p, a, b) {
+                const abx = b.x - a.x, aby = b.y - a.y;
+                const l2 = abx * abx + aby * aby;
+                if (l2 < 1e-9) return dist(p, a);
+                let t = ((p.x - a.x) * abx + (p.y - a.y) * aby) / l2;
+                t = Math.max(0, Math.min(1, t));
+                return Math.hypot(p.x - (a.x + t * abx), p.y - (a.y + t * aby));
+            }
+            function hitTest(w) {
+                const tol = 8 / S.scale;
+                for (let i = S.elements.length - 1; i >= 0; i--) {
+                    const el = S.elements[i];
+                    if (el.type === 'chain') {
+                        const n = el.pts.length;
+                        const last = el.closed ? n : n - 1;
+                        for (let j = 0; j < last; j++) {
+                            if (distToSegment(w, el.pts[j], el.pts[(j + 1) % n]) < tol) return el;
+                        }
+                    } else if (el.type === 'circle') {
+                        if (Math.abs(dist(w, { x: el.cx, y: el.cy }) - el.r) < tol) return el;
+                    } else if (el.type === 'ellipse') {
+                        const dx = (w.x - el.cx) / el.rx, dy = (w.y - el.cy) / el.ry;
+                        if (Math.abs(Math.hypot(dx, dy) - 1) * Math.min(el.rx, el.ry) < tol) return el;
+                    }
+                }
+                return null;
+            }
+            function findVertex(w) {
+                if (S.selectedId === null) return null;
+                const el = getElement(S.selectedId);
+                if (!el || el.type !== 'chain') return null;
+                const tol = 9 / S.scale;
+                let best = null;
+                el.pts.forEach((pt, i) => {
+                    const d = dist(pt, w);
+                    if (d < tol && (!best || d < best.d)) best = { el, idx: i, d };
+                });
+                return best;
+            }
+
+            // ---------- rendering ----------
+            function render() {
+                if (!canvas) return;
+                const rect = canvas.getBoundingClientRect();
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.save();
+                ctx.scale(dpr, dpr);
+
+                // grid
+                const minorStep = 1, majorStep = 10;
+                const left = S.viewX - rect.width / 2 / S.scale, right = S.viewX + rect.width / 2 / S.scale;
+                const bottom = S.viewY - rect.height / 2 / S.scale, top = S.viewY + rect.height / 2 / S.scale;
+
+                ctx.lineWidth = 1;
+                if (S.scale >= 2) {
+                    ctx.strokeStyle = 'rgba(30, 41, 59, 0.55)';
+                    ctx.beginPath();
+                    for (let x = Math.ceil(left / minorStep) * minorStep; x <= right; x += minorStep) {
+                        const s = toScreen({ x, y: 0 });
+                        ctx.moveTo(s.x, 0); ctx.lineTo(s.x, rect.height);
+                    }
+                    for (let y = Math.ceil(bottom / minorStep) * minorStep; y <= top; y += minorStep) {
+                        const s = toScreen({ x: 0, y });
+                        ctx.moveTo(0, s.y); ctx.lineTo(rect.width, s.y);
+                    }
+                    ctx.stroke();
+                }
+                ctx.strokeStyle = 'rgba(30, 41, 59, 0.95)';
+                ctx.beginPath();
+                for (let x = Math.ceil(left / majorStep) * majorStep; x <= right; x += majorStep) {
+                    const s = toScreen({ x, y: 0 });
+                    ctx.moveTo(s.x, 0); ctx.lineTo(s.x, rect.height);
+                }
+                for (let y = Math.ceil(bottom / majorStep) * majorStep; y <= top; y += majorStep) {
+                    const s = toScreen({ x: 0, y });
+                    ctx.moveTo(0, s.y); ctx.lineTo(rect.width, s.y);
+                }
+                ctx.stroke();
+
+                // axes
+                const o = toScreen({ x: 0, y: 0 });
+                ctx.strokeStyle = 'rgba(239, 68, 68, 0.5)';
+                ctx.beginPath(); ctx.moveTo(0, o.y); ctx.lineTo(rect.width, o.y); ctx.stroke();
+                ctx.strokeStyle = 'rgba(16, 185, 129, 0.5)';
+                ctx.beginPath(); ctx.moveTo(o.x, 0); ctx.lineTo(o.x, rect.height); ctx.stroke();
+
+                // elements
+                S.elements.forEach(el => {
+                    const selected = el.id === S.selectedId;
+                    ctx.strokeStyle = selected ? '#22d3ee' : '#94a3b8';
+                    ctx.lineWidth = selected ? 2.2 : 1.6;
+                    if (selected) { ctx.shadowColor = '#06B6D4'; ctx.shadowBlur = 8; }
+                    ctx.beginPath();
+                    if (el.type === 'chain') {
+                        el.pts.forEach((pt, i) => {
+                            const s = toScreen(pt);
+                            if (i === 0) ctx.moveTo(s.x, s.y); else ctx.lineTo(s.x, s.y);
+                        });
+                        if (el.closed) ctx.closePath();
+                        ctx.stroke();
+                    } else if (el.type === 'circle') {
+                        const c = toScreen({ x: el.cx, y: el.cy });
+                        ctx.arc(c.x, c.y, el.r * S.scale, 0, Math.PI * 2);
+                        ctx.stroke();
+                    } else if (el.type === 'ellipse') {
+                        const c = toScreen({ x: el.cx, y: el.cy });
+                        ctx.ellipse(c.x, c.y, el.rx * S.scale, el.ry * S.scale, 0, 0, Math.PI * 2);
+                        ctx.stroke();
+                    }
+                    ctx.shadowBlur = 0;
+                });
+
+                // selected vertex handles
+                const sel = getElement(S.selectedId);
+                if (sel && sel.type === 'chain') {
+                    ctx.fillStyle = '#F8FAFC';
+                    sel.pts.forEach(pt => {
+                        const s = toScreen(pt);
+                        ctx.fillRect(s.x - 3, s.y - 3, 6, 6);
+                    });
+                }
+
+                // drawing preview
+                if (S.drawing && S.drawing.pts.length) {
+                    ctx.strokeStyle = '#F59E0B';
+                    ctx.lineWidth = 1.8;
+                    ctx.setLineDash([6, 4]);
+                    ctx.beginPath();
+                    S.drawing.pts.forEach((pt, i) => {
+                        const s = toScreen(pt);
+                        if (i === 0) ctx.moveTo(s.x, s.y); else ctx.lineTo(s.x, s.y);
+                    });
+                    if (S.cursor) {
+                        const cs = toScreen(S.cursor);
+                        ctx.lineTo(cs.x, cs.y);
+                        if (S.drawing.closePreview) ctx.closePath();
+                    }
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+                    ctx.fillStyle = '#F59E0B';
+                    S.drawing.pts.forEach(pt => {
+                        const s = toScreen(pt);
+                        ctx.fillRect(s.x - 2.5, s.y - 2.5, 5, 5);
+                    });
+                }
+                ctx.restore();
+            }
+
+            // ---------- pointer interaction ----------
+            function onPointerDown(e) {
+                if (e.button === 1 || e.button === 2) {
+                    S.dragState = { mode: 'pan', sx: e.clientX, sy: e.clientY, viewX: S.viewX, viewY: S.viewY };
+                    canvas.setPointerCapture(e.pointerId);
+                    return;
+                }
+                const raw = toWorld(e);
+                const w = snapPoint(raw);
+
+                if (S.tool === 'select') {
+                    const vtx = findVertex(raw);
+                    if (vtx) {
+                        pushUndo();
+                        S.dragState = { mode: 'vertex', el: vtx.el, idx: vtx.idx };
+                        canvas.setPointerCapture(e.pointerId);
+                        return;
+                    }
+                    const hit = hitTest(raw);
+                    if (hit) {
+                        S.selectedId = hit.id;
+                        pushUndo();
+                        S.dragState = { mode: 'move-el', el: hit, start: raw, orig: JSON.parse(JSON.stringify(hit)) };
+                        canvas.setPointerCapture(e.pointerId);
+                    } else {
+                        S.selectedId = null;
+                    }
+                    render();
+                    return;
+                }
+
+                if (S.tool === 'fillet') {
+                    const target = findFilletTarget(raw);
+                    if (!target) { setStatus('Click a corner vertex of a line/rect/polygon to fillet it'); return; }
+                    pushUndo();
+                    const ok = filletCorner(target.el, target.idx, S.filletRadius);
+                    setStatus(ok ? `Fillet applied (R=${S.filletRadius} mm)` : 'Corner cannot be filleted (collinear or too short)');
+                    render();
+                    return;
+                }
+
+                if (S.tool === 'line' || S.tool === 'polygon') {
+                    if (!S.drawing) {
+                        pushUndo();
+                        S.drawing = { pts: [w], closed: S.tool === 'polygon' };
+                    } else {
+                        const first = S.drawing.pts[0];
+                        if (S.drawing.pts.length >= 2 && dist(w, first) < 10 / S.scale) {
+                            finishDrawing(true);
+                            return;
+                        }
+                        S.drawing.pts.push(w);
+                    }
+                    render();
+                    return;
+                }
+
+                if (S.tool === 'rect') {
+                    if (!S.drawing) { pushUndo(); S.drawing = { pts: [w], rect: true }; }
+                    else {
+                        addElement(makeRectChain(S.drawing.pts[0], w));
+                        S.drawing = null;
+                        render();
+                    }
+                    return;
+                }
+
+                if (S.tool === 'circle') {
+                    if (!S.drawing) { pushUndo(); S.drawing = { pts: [w], circle: true }; }
+                    else {
+                        const r = dist(S.drawing.pts[0], w);
+                        if (r > 0.01) addElement({ type: 'circle', cx: S.drawing.pts[0].x, cy: S.drawing.pts[0].y, r });
+                        S.drawing = null;
+                        render();
+                    }
+                    return;
+                }
+
+                if (S.tool === 'ellipse') {
+                    if (!S.drawing) { pushUndo(); S.drawing = { pts: [w], ellipse: true }; }
+                    else {
+                        const c = S.drawing.pts[0];
+                        if (Math.abs(w.x - c.x) > 0.01 && Math.abs(w.y - c.y) > 0.01)
+                            addElement({ type: 'ellipse', cx: c.x, cy: c.y, rx: Math.abs(w.x - c.x), ry: Math.abs(w.y - c.y) });
+                        S.drawing = null;
+                        render();
+                    }
+                    return;
+                }
+
+                if (S.tool === 'arc') {
+                    if (!S.drawing) { pushUndo(); S.drawing = { pts: [w], arc: true }; }
+                    else if (S.drawing.pts.length === 1) { S.drawing.pts.push(w); }
+                    else {
+                        const c = S.drawing.pts[0], p1 = S.drawing.pts[1];
+                        const r = dist(c, p1);
+                        if (r > 0.01) {
+                            const a0 = Math.atan2(p1.y - c.y, p1.x - c.x);
+                            const a1 = Math.atan2(w.y - c.y, w.x - c.x);
+                            const pts = arcSamples(c, r, a0, a1, 48);
+                            addElement({ type: 'chain', closed: false, pts });
+                        }
+                        S.drawing = null;
+                        render();
+                    }
+                    return;
+                }
+            }
+
+            function onPointerMove(e) {
+                const raw = toWorld(e);
+                S.cursor = snapPoint(raw);
+
+                if (S.dragState) {
+                    const ds = S.dragState;
+                    if (ds.mode === 'pan') {
+                        S.viewX = ds.viewX - (e.clientX - ds.sx) / S.scale;
+                        S.viewY = ds.viewY + (e.clientY - ds.sy) / S.scale;
+                    } else if (ds.mode === 'vertex') {
+                        ds.el.pts[ds.idx] = snapPoint(raw);
+                    } else if (ds.mode === 'move-el') {
+                        const d = sub(snapPoint(raw), snapPoint(ds.start));
+                        const o = ds.orig;
+                        if (o.type === 'chain') {
+                            ds.el.pts = o.pts.map(p => ({ x: p.x + d.x, y: p.y + d.y }));
+                        } else if (o.type === 'circle') {
+                            ds.el.cx = o.cx + d.x; ds.el.cy = o.cy + d.y;
+                        } else if (o.type === 'ellipse') {
+                            ds.el.cx = o.cx + d.x; ds.el.cy = o.cy + d.y;
+                        }
+                    }
+                    render();
+                    return;
+                }
+                if (S.drawing) {
+                    const first = S.drawing.pts[0];
+                    S.drawing.closePreview = S.drawing.pts.length >= 2 && S.tool !== 'rect' && dist(S.cursor, first) < 10 / S.scale;
+                    render();
+                } else {
+                    render();
+                }
+            }
+
+            function onPointerUp(e) {
+                S.dragState = null;
+            }
+
+            function finishDrawing(closed) {
+                if (!S.drawing) return;
+                const pts = S.drawing.pts;
+                if (S.tool === 'line' || S.tool === 'polygon') {
+                    if (pts.length >= 2) {
+                        addElement({ type: 'chain', closed: closed || S.tool === 'polygon', pts: pts.slice() });
+                    }
+                }
+                S.drawing = null;
+                render();
+            }
+
+            function onWheel(e) {
+                e.preventDefault();
+                const rect = canvas.getBoundingClientRect();
+                const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+                const before = toWorld({ clientX: e.clientX, clientY: e.clientY });
+                const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+                S.scale = Math.max(0.4, Math.min(40, S.scale * factor));
+                const after = toWorld({ clientX: e.clientX, clientY: e.clientY });
+                S.viewX += before.x - after.x;
+                S.viewY += before.y - after.y;
+                render();
+            }
+
+            // ---------- extrude ----------
+            function collectLoops() {
+                const loops = [];
+                S.elements.forEach(el => {
+                    if (el.type === 'chain' && el.closed && el.pts.length >= 3) loops.push(el.pts.map(p => ({ x: p.x, y: p.y })));
+                    else if (el.type === 'circle') loops.push(circleLoop({ x: el.cx, y: el.cy }, el.r));
+                    else if (el.type === 'ellipse') loops.push(ellipseLoop({ x: el.cx, y: el.cy }, el.rx, el.ry));
+                });
+                return loops;
+            }
+            function signedArea(pts) {
+                let a = 0;
+                for (let i = 0; i < pts.length; i++) {
+                    const p = pts[i], q = pts[(i + 1) % pts.length];
+                    a += p.x * q.y - q.x * p.y;
+                }
+                return a / 2;
+            }
+            function pointInPoly(pt, poly) {
+                let inside = false;
+                for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+                    const xi = poly[i].x, yi = poly[i].y, xj = poly[j].x, yj = poly[j].y;
+                    const intersect = ((yi > pt.y) !== (yj > pt.y)) &&
+                        (pt.x < (xj - xi) * (pt.y - yi) / (yj - yi || 1e-12) + xi);
+                    if (intersect) inside = !inside;
+                }
+                return inside;
+            }
+
+            function extrudeSketch() {
+                const loops = collectLoops();
+                if (!loops.length) { setStatus('Extrude needs a closed profile — close the path first'); return; }
+                if (!window.addCADPart || !window.finalizeModelSetup) { setStatus('3D engine not ready'); return; }
+
+                loops.sort((a, b) => Math.abs(signedArea(b)) - Math.abs(signedArea(a)));
+                const outer = loops[0];
+                const shapes = [{ outer, holes: [] }];
+                for (let i = 1; i < loops.length; i++) {
+                    const lp = loops[i];
+                    if (pointInPoly(lp[0], outer) && Math.sign(signedArea(lp)) !== Math.sign(signedArea(outer))) {
+                        shapes[0].holes.push(lp);
+                    } else {
+                        shapes.push({ outer: lp, holes: [] });
+                    }
+                }
+
+                const depth = Math.max(0.5, S.extrudeDepth);
+                const geos = [];
+                shapes.forEach(sh => {
+                    const shape = new THREE.Shape();
+                    shape.moveTo(sh.outer[0].x, sh.outer[0].y);
+                    for (let i = 1; i < sh.outer.length; i++) shape.lineTo(sh.outer[i].x, sh.outer[i].y);
+                    sh.holes.forEach(h => {
+                        const path = new THREE.Path();
+                        path.moveTo(h[0].x, h[0].y);
+                        for (let i = 1; i < h.length; i++) path.lineTo(h[i].x, h[i].y);
+                        shape.holes.push(path);
+                    });
+                    const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 12 });
+                    geo.translate(0, 0, -depth / 2);
+                    geos.push(geo);
+                });
+
+                let geometry;
+                if (geos.length === 1) geometry = geos[0];
+                else {
+                    let total = 0;
+                    geos.forEach(g => total += g.attributes.position.count);
+                    const pos = new Float32Array(total * 3);
+                    let off = 0;
+                    geos.forEach(g => { pos.set(g.attributes.position.array, off); off += g.attributes.position.array.length; });
+                    geometry = new THREE.BufferGeometry();
+                    geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+                }
+                geometry.computeVertexNormals();
+
+                S.extrusionCount++;
+                addCADPart({
+                    name: 'Extrusion ' + S.extrusionCount,
+                    geometry,
+                    colorHex: S.color,
+                    metalness: 0.5,
+                    roughness: 0.32,
+                    explodeVec: new THREE.Vector3(0, 70, 0),
+                    basePos: new THREE.Vector3(0, 0, 0)
+                });
+                finalizeModelSetup();
+                if (window.selectPart) selectPart(state.parts.length - 1);
+                setStatus(`Extruded ${shapes.length} profile(s) by ${depth} mm into the 3D scene`);
+                toggleSketch(false);
+            }
+
+            // ---------- tool wiring ----------
+            function setTool(tool) {
+                if (!SKETCH_TOOLS.includes(tool)) return;
+                if (S.drawing && (S.tool === 'line' || S.tool === 'polygon')) finishDrawing(false);
+                S.drawing = null;
+                S.tool = tool;
+                document.querySelectorAll('.sketch-tool-btn').forEach(b => {
+                    const active = b.dataset.sketchTool === tool;
+                    b.className = active
+                        ? 'sketch-tool-btn px-2 py-1 rounded-md text-[11px] font-medium bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 transition'
+                        : 'sketch-tool-btn px-2 py-1 rounded-md text-[11px] font-medium text-slate-300 hover:text-white bg-slate-800/80 border border-slate-700 transition';
+                });
+                const hints = {
+                    select: 'Drag bodies or vertices to move — scroll to zoom, right-drag to pan',
+                    line: 'Click to place points — click near the start or press Enter to close, Esc to cancel',
+                    rect: 'Click two opposite corners',
+                    circle: 'Click center, then click to set radius',
+                    arc: 'Click center, then start point, then sweep end',
+                    ellipse: 'Click center, then click a bounding-box corner',
+                    polygon: 'Click points — press Enter or double-click to close',
+                    fillet: `Click a corner to fillet (R = ${S.filletRadius} mm)`
+                };
+                setStatus(hints[tool] || 'Ready');
+            }
+
+            function toggleSketch(force) {
+                const overlay = document.getElementById('sketch-overlay');
+                S.active = force !== undefined ? force : !S.active;
+                overlay.classList.toggle('hidden', !S.active);
+                if (S.active) {
+                    resizeCanvas();
+                    setTool(S.tool);
+                    render();
+                } else {
+                    S.drawing = null;
+                    S.dragState = null;
+                }
+            }
+
+            function resizeCanvas() {
+                dpr = Math.min(window.devicePixelRatio || 1, 2);
+                const rect = canvas.getBoundingClientRect();
+                canvas.width = Math.round(rect.width * dpr);
+                canvas.height = Math.round(rect.height * dpr);
+                render();
+            }
+
+            function deleteSelected() {
+                if (S.selectedId === null) return;
+                pushUndo();
+                S.elements = S.elements.filter(el => el.id !== S.selectedId);
+                S.selectedId = null;
+                render();
+                setStatus('Deleted');
+            }
+
+            function initSketch() {
+                canvas = document.getElementById('sketch-canvas');
+                statusEl = document.getElementById('sketch-status');
+                ctx = canvas.getContext('2d');
+
+                document.getElementById('btn-sketch-toggle').addEventListener('click', () => toggleSketch());
+                document.getElementById('btn-sketch-exit').addEventListener('click', () => toggleSketch(false));
+                document.getElementById('btn-sketch-undo').addEventListener('click', undo);
+                document.getElementById('btn-sketch-clear').addEventListener('click', () => {
+                    pushUndo();
+                    S.elements = [];
+                    S.selectedId = null;
+                    render();
+                });
+                document.getElementById('btn-sketch-close-path').addEventListener('click', () => finishDrawing(true));
+                document.getElementById('btn-sketch-extrude').addEventListener('click', extrudeSketch);
+
+                document.querySelectorAll('.sketch-tool-btn').forEach(btn => {
+                    btn.addEventListener('click', () => setTool(btn.dataset.sketchTool));
+                });
+
+                document.getElementById('sketch-fillet-radius').addEventListener('input', (e) => {
+                    S.filletRadius = Math.max(0.1, parseFloat(e.target.value) || 6);
+                    setTool(S.tool);
+                });
+                document.getElementById('sketch-depth').addEventListener('input', (e) => {
+                    S.extrudeDepth = Math.max(0.5, parseFloat(e.target.value) || 20);
+                });
+                document.getElementById('sketch-color').addEventListener('input', (e) => {
+                    S.color = e.target.value;
+                });
+                document.getElementById('sketch-snap').addEventListener('change', (e) => {
+                    S.snap = e.target.checked;
+                });
+
+                canvas.addEventListener('pointerdown', onPointerDown);
+                canvas.addEventListener('pointermove', onPointerMove);
+                canvas.addEventListener('pointerup', onPointerUp);
+                canvas.addEventListener('pointercancel', onPointerUp);
+                canvas.addEventListener('wheel', onWheel, { passive: false });
+                canvas.addEventListener('contextmenu', e => e.preventDefault());
+                canvas.addEventListener('dblclick', () => {
+                    if (S.tool === 'line' || S.tool === 'polygon') finishDrawing(S.tool === 'polygon');
+                });
+
+                window.addEventListener('resize', () => { if (S.active) resizeCanvas(); });
+
+                window.addEventListener('keydown', (e) => {
+                    if (!S.active || window.SketchAPI.__suppressKeys) return;
+                    const tag = e.target.tagName;
+                    if (tag === 'INPUT' || tag === 'SELECT') return;
+                    if (e.key === 'Escape') {
+                        if (S.drawing) { S.drawing = null; render(); }
+                        else toggleSketch(false);
+                    } else if (e.key === 'Enter') {
+                        if (S.tool === 'line' || S.tool === 'polygon') finishDrawing(S.tool === 'polygon');
+                    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+                        deleteSelected();
+                        e.preventDefault();
+                    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+                        undo();
+                        e.preventDefault();
+                    } else {
+                        const map = { s: 'select', l: 'line', r: 'rect', c: 'circle', a: 'arc', e: 'ellipse', p: 'polygon', f: 'fillet' };
+                        const t = map[e.key.toLowerCase()];
+                        if (t) setTool(t);
+                    }
+                }, true);
+
+                setTool('select');
+            }
+
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', initSketch);
+            } else {
+                initSketch();
+            }
+        })();
+
     </script>
 </body>
 </html>

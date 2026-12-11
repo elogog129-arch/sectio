@@ -1,7 +1,7 @@
 # SectioCAD Android APK
 
-`SectioCAD-v1.0.apk` (repo root) is a self-contained WebView wrapper around
-`app/assets/www/index.html` — the same single-file app as `sectio-cad-viewer.html`.
+`SectioCAD-v1.1-offline.apk` (repo root) — **fully offline**: Three.js, Tailwind and fonts are inlined into the bundled HTML is a self-contained WebView wrapper around
+`app/assets/www/index.html` — the same single-file app as `sectio-cad-viewer-offline.html` (no internet needed).
 
 - Package: `com.sectio.app` (label "SectioCAD")
 - minSdk 24 (Android 7.0+), targetSdk 34
