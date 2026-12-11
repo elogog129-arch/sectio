@@ -1,0 +1,2735 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SECTIO // 3D CAD Model Viewer & Cross-Section Slicer</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Space Grotesk, Inter, JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+    <!-- Three.js r128 & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Space Grotesk', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        cad: {
+                            bg: '#0B0F17',
+                            panel: '#111827',
+                            elevated: '#1E293B',
+                            cyan: '#06B6D4',
+                            amber: '#F59E0B',
+                            axisX: '#EF4444',
+                            axisY: '#10B981',
+                            axisZ: '#3B82F6',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #0B0F17;
+            color: #F8FAFC;
+            font-family: 'Inter', sans-serif;
+        }
+        #viewport-container {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            background: radial-gradient(circle at 50% 45%, #162033 0%, #0B0F17 70%, #06090F 100%);
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            outline: none;
+        }
+        /* Glassmorphic CAD panels */
+        .cad-panel {
+            background: rgba(17, 24, 39, 0.86);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.7), 0 0 1px 1px rgba(255, 255, 255, 0.04);
+        }
+        .cad-panel-subtle {
+            background: rgba(15, 23, 42, 0.78);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        /* Custom Precision Range Sliders */
+        input[type="range"].cad-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 6px;
+            background: #1E293B;
+            border-radius: 999px;
+            outline: none;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            cursor: pointer;
+        }
+        input[type="range"].cad-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #F8FAFC;
+            border: 2px solid #06B6D4;
+            box-shadow: 0 0 10px rgba(6, 182, 212, 0.6);
+            cursor: grab;
+            transition: transform 0.12s ease, background-color 0.12s ease;
+        }
+        input[type="range"].cad-slider::-webkit-slider-thumb:hover {
+            transform: scale(1.15);
+            background: #06B6D4;
+        }
+        input[type="range"].cad-slider.amber-slider::-webkit-slider-thumb {
+            border-color: #F59E0B;
+            box-shadow: 0 0 10px rgba(245, 158, 11, 0.65);
+        }
+        input[type="range"].cad-slider.amber-slider::-webkit-slider-thumb:hover {
+            background: #F59E0B;
+        }
+        /* Custom Scrollbar for Inspector */
+        .custom-scroll::-webkit-scrollbar {
+            width: 5px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.4);
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.25);
+            border-radius: 999px;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb:hover {
+            background: rgba(148, 163, 184, 0.45);
+        }
+        .tabular-nums {
+            font-variant-numeric: tabular-nums;
+        }
+        /* 3D Floating Dimension Labels */
+        .dim-label {
+            position: absolute;
+            pointer-events: none;
+            transform: translate(-50%, -50%);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 11px;
+            font-weight: 600;
+            padding: 2px 6px;
+            border-radius: 4px;
+            background: rgba(11, 15, 23, 0.88);
+            border: 1px solid rgba(6, 182, 212, 0.45);
+            color: #E2E8F0;
+            white-space: nowrap;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+            z-index: 10;
+        }
+        /* Drag drop overlay */
+        #drop-overlay {
+            transition: opacity 0.2s ease;
+        }
+        /* Floating panel drag & resize grips */
+        .panel-grip {
+            position: absolute;
+            top: 3px;
+            left: 5px;
+            width: 20px;
+            height: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 4px;
+            color: #94A3B8;
+            cursor: grab;
+            opacity: 0.3;
+            transition: opacity 0.15s ease, background-color 0.15s ease;
+            z-index: 60;
+            font-size: 12px;
+            line-height: 1;
+            touch-action: none;
+        }
+        .panel-grip:hover {
+            opacity: 1;
+            background: rgba(148, 163, 184, 0.18);
+            color: #E2E8F0;
+        }
+        .panel-resize {
+            position: absolute;
+            right: 0;
+            bottom: 0;
+            width: 18px;
+            height: 18px;
+            cursor: nwse-resize;
+            opacity: 0.3;
+            transition: opacity 0.15s ease;
+            z-index: 60;
+            touch-action: none;
+        }
+        .panel-resize::after {
+            content: '';
+            position: absolute;
+            right: 4px;
+            bottom: 4px;
+            width: 8px;
+            height: 8px;
+            border-right: 2px solid #94A3B8;
+            border-bottom: 2px solid #94A3B8;
+            border-radius: 0 0 2px 0;
+        }
+        .panel-resize:hover {
+            opacity: 1;
+        }
+        .panel-resize:hover::after {
+            border-color: #06B6D4;
+        }
+        .panel-interacting {
+            box-shadow: 0 0 0 1px rgba(6, 182, 212, 0.55), 0 25px 50px -12px rgba(0, 0, 0, 0.8);
+        }
+        /* CAD Studio numeric inputs */
+        .cad-num {
+            width: 100%;
+            background: rgba(2, 6, 23, 0.85);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 6px;
+            color: #E2E8F0;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 11px;
+            padding: 4px 6px;
+            outline: none;
+            user-select: text;
+            -webkit-user-select: text;
+        }
+        .cad-num:focus {
+            border-color: #06B6D4;
+            box-shadow: 0 0 0 1px rgba(6, 182, 212, 0.4);
+        }
+        input[type="color"].cad-color {
+            width: 34px;
+            height: 24px;
+            padding: 1px;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 6px;
+            background: #0B0F17;
+            cursor: pointer;
+        }
+        button:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+    </style>
+</head>
+<body class="relative w-screen h-screen overflow-hidden select-none">
+
+    <!-- 3D Viewport Container -->
+    <div id="viewport-container"></div>
+
+    <!-- 3D HTML Floating Labels Container (Dimensions & Caliper Readouts) -->
+    <div id="labels-container" class="absolute inset-0 pointer-events-none overflow-hidden z-10"></div>
+
+    <!-- Drag & Drop File Overlay -->
+    <div id="drop-overlay" class="fixed inset-0 z-50 pointer-events-none opacity-0 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-8">
+        <div class="border-2 border-dashed border-cyan-400 rounded-2xl p-12 max-w-lg text-center bg-slate-900/90 shadow-2xl">
+            <svg class="w-16 h-16 mx-auto text-cyan-400 mb-4 animate-bounce" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+            </svg>
+            <h3 class="font-display text-xl font-bold text-white mb-2">Drop 3D CAD File to Inspect</h3>
+            <p class="text-sm text-slate-300">Supports Binary & ASCII <span class="font-mono text-cyan-400">.STL</span> and Wavefront <span class="font-mono text-cyan-400">.OBJ</span> geometries</p>
+        </div>
+    </div>
+
+    <!-- Top Floating Command Bar -->
+    <header class="fixed top-3 left-3 right-3 z-30 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        
+        <!-- Brand & Model Selector Bar -->
+        <div class="cad-panel rounded-xl px-3 py-2 flex items-center gap-3 pointer-events-auto">
+            <!-- Brand Logo -->
+            <div class="flex items-center gap-2.5 pr-2 border-r border-slate-700/80">
+                <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/20">
+                    <svg class="w-5 h-5 text-slate-950" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+                        <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+                        <line x1="12" y1="22.08" x2="12" y2="12"/>
+                    </svg>
+                </div>
+                <div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="font-display font-bold text-sm tracking-wider text-white">SECTIO</span>
+                        <span class="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 font-semibold">CAD v3.4</span>
+                    </div>
+                    <p class="text-[10px] text-slate-400 hidden sm:block">Cross-Section & Internal Inspector</p>
+                </div>
+            </div>
+
+            <!-- Built-in Multi-Layer Sample Model Selector -->
+            <div class="flex items-center gap-2">
+                <label for="model-select" class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 hidden md:inline">Assembly:</label>
+                <div class="relative">
+                    <select id="model-select" class="bg-slate-800/90 hover:bg-slate-800 text-slate-100 text-xs font-medium rounded-lg pl-3 pr-8 py-1.5 border border-slate-700 focus:outline-none focus:border-cyan-500 transition cursor-pointer appearance-none">
+                        <option value="piston">1. Turbo Piston & Cylinder Assembly (5 Layers)</option>
+                        <option value="reactor">2. Hollow Torus Knot & Plasma Core (3 Layers)</option>
+                        <option value="geodesic">3. Nested Geodesic Cryo-Sphere (4 Layers)</option>
+                        <option value="valve">4. Hydraulic Spool Valve & Spring (4 Layers)</option>
+                        <option value="custom">5. Custom Import (.STL / .OBJ)</option>
+                    </select>
+                    <svg class="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                    </svg>
+                </div>
+
+                <!-- Upload Custom .STL / .OBJ Button -->
+                <label class="cursor-pointer bg-slate-800/90 hover:bg-cyan-500/20 hover:border-cyan-500/50 text-slate-200 hover:text-cyan-300 text-xs font-medium px-3 py-1.5 rounded-lg border border-slate-700 transition flex items-center gap-1.5" title="Upload Custom .STL or .OBJ Model">
+                    <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+                    </svg>
+                    <span>Import .STL / .OBJ</span>
+                    <input id="file-upload" type="file" accept=".stl,.obj" class="hidden">
+                </label>
+            </div>
+        </div>
+
+        <!-- Center / Right View Modes & Scene Tools -->
+        <div class="cad-panel rounded-xl px-2.5 py-1.5 flex flex-wrap items-center gap-1.5 pointer-events-auto">
+            <!-- View Modes Segmented Group -->
+            <div class="flex items-center bg-slate-900/90 p-0.5 rounded-lg border border-slate-800">
+                <button data-viewmode="solid" class="view-mode-btn active-mode px-2.5 py-1 rounded-md text-xs font-medium transition flex items-center gap-1.5 bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
+                    <span class="w-2 h-2 rounded-full bg-cyan-400"></span>Solid
+                </button>
+                <button data-viewmode="wireframe" class="view-mode-btn px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-slate-200 transition flex items-center gap-1.5 border border-transparent">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h12a2 2 0 012 2v12a2 2 0 01-2 2H6a2 2 0 01-2-2V6z"/></svg>
+                    Wireframe
+                </button>
+                <button data-viewmode="xray" class="view-mode-btn px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-slate-200 transition flex items-center gap-1.5 border border-transparent">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                    X-Ray
+                </button>
+            </div>
+
+            <div class="h-4 w-px bg-slate-700/70 mx-0.5"></div>
+
+            <!-- Explode View Button -->
+            <button id="btn-explode-toggle" class="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-300 hover:text-white bg-slate-800/70 hover:bg-slate-800 border border-slate-700/80 transition flex items-center gap-1.5" title="Explode Multi-Part Assembly">
+                <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/>
+                </svg>
+                <span>Explode</span>
+            </button>
+
+            <!-- Grid Toggle -->
+            <button id="btn-grid-toggle" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-cyan-500/15 text-cyan-300 border border-cyan-500/40 transition flex items-center gap-1" title="Toggle Floor Grid (G)">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h18v18H3V3zm6 0v18m6-18v18M3 9h18M3 15h18"/></svg>
+                <span class="hidden sm:inline">Grid</span>
+            </button>
+
+            <!-- Dimensions / Bounding Box Toggle -->
+            <button id="btn-bbox-toggle" class="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-300 hover:text-white bg-slate-800/70 border border-slate-700/80 transition flex items-center gap-1" title="Toggle 3D Bounding Box & Dimensions">
+                <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"/></svg>
+                <span class="hidden sm:inline">Dimensions</span>
+            </button>
+
+            <!-- Point-to-Point Caliper Tool -->
+            <button id="btn-caliper-toggle" class="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-300 hover:text-white bg-slate-800/70 border border-slate-700/80 transition flex items-center gap-1" title="Point-to-Point 3D Caliper Measurement">
+                <svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                <span class="hidden sm:inline">Measure</span>
+            </button>
+
+            <!-- Reset View Button -->
+            <button id="btn-reset-all" class="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-300 hover:text-white bg-slate-800/70 hover:bg-slate-700 border border-slate-700/80 transition flex items-center gap-1" title="Reset Camera & Assembly">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                <span class="hidden lg:inline">Reset</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Caliper Mode Banner (Shown when Measure Mode is active) -->
+    <div id="caliper-banner" class="fixed top-20 left-1/2 -translate-x-1/2 z-30 hidden pointer-events-auto">
+        <div class="cad-panel rounded-full px-4 py-1.5 border border-emerald-500/50 flex items-center gap-3 shadow-lg">
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
+            <span id="caliper-status-text" class="text-xs font-mono text-emerald-200">Click any 2 points on the model or cross-section to measure distance</span>
+            <button id="btn-clear-caliper" class="text-[11px] font-mono uppercase px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600">Clear</button>
+        </div>
+    </div>
+
+    <!-- LEFT FLOATING DOCK: CAD Studio (Parametric Primitives & Body Editor) -->
+    <aside id="cad-studio-panel" class="fixed top-20 left-3 w-[288px] z-30 flex flex-col pointer-events-none" style="max-height: calc(100vh - 200px);">
+        <div class="cad-panel rounded-2xl flex flex-col max-h-full overflow-hidden pointer-events-auto">
+            <div class="p-3.5 border-b border-slate-800/90 flex items-center gap-2 bg-slate-900/50">
+                <div class="w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-[0_0_8px_#06B6D4]"></div>
+                <h2 class="font-display font-bold text-xs uppercase tracking-wider text-slate-100">CAD Studio</h2>
+                <span class="ml-auto text-[10px] font-mono text-slate-500 uppercase">Builder</span>
+            </div>
+
+            <div class="p-3.5 space-y-4 overflow-y-auto custom-scroll flex-1">
+
+                <!-- Parametric Primitive Palette -->
+                <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-800/80 space-y-2.5">
+                    <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-300 block">Add Primitive Body</span>
+                    <div class="grid grid-cols-3 gap-1.5">
+                        <button data-prim="box" class="prim-btn py-1.5 px-1 rounded-lg text-[11px] font-medium bg-slate-800/90 hover:bg-cyan-500/20 hover:text-cyan-300 text-slate-200 border border-slate-700 transition">Box</button>
+                        <button data-prim="cylinder" class="prim-btn py-1.5 px-1 rounded-lg text-[11px] font-medium bg-slate-800/90 hover:bg-cyan-500/20 hover:text-cyan-300 text-slate-200 border border-slate-700 transition">Cylinder</button>
+                        <button data-prim="sphere" class="prim-btn py-1.5 px-1 rounded-lg text-[11px] font-medium bg-slate-800/90 hover:bg-cyan-500/20 hover:text-cyan-300 text-slate-200 border border-slate-700 transition">Sphere</button>
+                        <button data-prim="cone" class="prim-btn py-1.5 px-1 rounded-lg text-[11px] font-medium bg-slate-800/90 hover:bg-cyan-500/20 hover:text-cyan-300 text-slate-200 border border-slate-700 transition">Cone</button>
+                        <button data-prim="torus" class="prim-btn py-1.5 px-1 rounded-lg text-[11px] font-medium bg-slate-800/90 hover:bg-cyan-500/20 hover:text-cyan-300 text-slate-200 border border-slate-700 transition">Torus</button>
+                        <button data-prim="wedge" class="prim-btn py-1.5 px-1 rounded-lg text-[11px] font-medium bg-slate-800/90 hover:bg-cyan-500/20 hover:text-cyan-300 text-slate-200 border border-slate-700 transition">Wedge</button>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-2 pt-1">
+                        <label class="block">
+                            <span id="prim-label-a" class="text-[9px] font-mono uppercase tracking-wider text-slate-400 block mb-0.5">Size X</span>
+                            <input id="prim-a" type="number" value="40" min="1" step="1" class="cad-num">
+                        </label>
+                        <label class="block">
+                            <span id="prim-label-b" class="text-[9px] font-mono uppercase tracking-wider text-slate-400 block mb-0.5">Size Y</span>
+                            <input id="prim-b" type="number" value="40" min="0" step="1" class="cad-num">
+                        </label>
+                        <label class="block">
+                            <span id="prim-label-c" class="text-[9px] font-mono uppercase tracking-wider text-slate-400 block mb-0.5">Size Z</span>
+                            <input id="prim-c" type="number" value="40" min="0" step="1" class="cad-num">
+                        </label>
+                    </div>
+
+                    <div class="flex items-center justify-between pt-0.5">
+                        <span id="prim-hint" class="text-[10px] font-mono text-slate-500">Box: X × Y × Z mm</span>
+                        <label class="flex items-center gap-1.5">
+                            <span class="text-[9px] font-mono uppercase tracking-wider text-slate-400">Color</span>
+                            <input id="prim-color" type="color" value="#38bdf8" class="cad-color">
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Selected Body Transform Editor -->
+                <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-800/80 space-y-2.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-300 flex-shrink-0">Selected Body</span>
+                        <select id="body-select" class="bg-slate-800/90 text-slate-100 text-[11px] font-medium rounded-lg pl-2 pr-6 py-1 border border-slate-700 focus:outline-none focus:border-cyan-500 transition cursor-pointer appearance-none max-w-[150px] truncate">
+                            <option value="-1">— none —</option>
+                        </select>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-2">
+                        <label class="block">
+                            <span class="text-[9px] font-mono uppercase tracking-wider text-red-400/80 block mb-0.5">Pos X</span>
+                            <input id="body-pos-x" type="number" step="1" value="0" class="cad-num">
+                        </label>
+                        <label class="block">
+                            <span class="text-[9px] font-mono uppercase tracking-wider text-emerald-400/80 block mb-0.5">Pos Y</span>
+                            <input id="body-pos-y" type="number" step="1" value="0" class="cad-num">
+                        </label>
+                        <label class="block">
+                            <span class="text-[9px] font-mono uppercase tracking-wider text-blue-400/80 block mb-0.5">Pos Z</span>
+                            <input id="body-pos-z" type="number" step="1" value="0" class="cad-num">
+                        </label>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-2">
+                        <label class="block">
+                            <span class="text-[9px] font-mono uppercase tracking-wider text-slate-400 block mb-0.5">Rot X°</span>
+                            <input id="body-rot-x" type="number" step="5" value="0" class="cad-num">
+                        </label>
+                        <label class="block">
+                            <span class="text-[9px] font-mono uppercase tracking-wider text-slate-400 block mb-0.5">Rot Y°</span>
+                            <input id="body-rot-y" type="number" step="5" value="0" class="cad-num">
+                        </label>
+                        <label class="block">
+                            <span class="text-[9px] font-mono uppercase tracking-wider text-slate-400 block mb-0.5">Rot Z°</span>
+                            <input id="body-rot-z" type="number" step="5" value="0" class="cad-num">
+                        </label>
+                    </div>
+
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <span class="text-[9px] font-mono uppercase tracking-wider text-slate-400">Uniform Scale</span>
+                            <span id="body-scale-readout" class="font-mono text-[10px] text-cyan-400 tabular-nums">100%</span>
+                        </div>
+                        <input id="body-scale" type="range" min="10" max="300" step="1" value="100" class="cad-slider">
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-1.5 pt-0.5">
+                        <button id="btn-body-duplicate" class="py-1.5 rounded-lg text-[10px] font-medium bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">Clone</button>
+                        <button id="btn-body-center" class="py-1.5 rounded-lg text-[10px] font-medium bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">Center</button>
+                        <button id="btn-body-delete" class="py-1.5 rounded-lg text-[10px] font-medium bg-red-500/15 hover:bg-red-500/30 text-red-300 border border-red-500/40 transition">Delete</button>
+                    </div>
+                </div>
+
+            </div>
+
+            <div class="px-3.5 py-2 bg-slate-950/80 border-t border-slate-800/80 text-[10px] font-mono text-slate-400">Primitive bodies slice, explode &amp; measure like imported parts</div>
+        </div>
+    </aside>
+
+    <!-- RIGHT FLOATING DOCK: Cross-Section & Slicing Inspector -->
+    <aside id="panel-inspector" class="fixed top-20 right-3 bottom-4 w-80 sm:w-[336px] z-30 flex flex-col pointer-events-none">
+        <div class="cad-panel rounded-2xl flex flex-col max-h-full overflow-hidden pointer-events-auto">
+            
+            <!-- Inspector Header + Master Slice Toggle -->
+            <div class="p-3.5 border-b border-slate-800/90 flex items-center justify-between bg-slate-900/50">
+                <div class="flex items-center gap-2">
+                    <div id="slice-status-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_8px_#F59E0B]"></div>
+                    <h2 class="font-display font-bold text-xs uppercase tracking-wider text-slate-100">Cross-Section Slicer</h2>
+                </div>
+                <!-- Master Toggle Switch -->
+                <label class="inline-flex items-center cursor-pointer gap-2">
+                    <span id="slice-toggle-label" class="text-[11px] font-mono font-semibold text-amber-400">ACTIVE</span>
+                    <input type="checkbox" id="toggle-slice-master" class="sr-only peer" checked>
+                    <div class="w-9 h-5 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all relative peer-checked:bg-amber-500"></div>
+                </label>
+            </div>
+
+            <!-- Scrollable Controls Body -->
+            <div class="p-3.5 space-y-4 overflow-y-auto custom-scroll flex-1">
+                
+                <!-- Quick Action: Cut in Half (50%) Button -->
+                <div class="grid grid-cols-5 gap-2">
+                    <button id="btn-cut-half" class="col-span-3 py-2 px-3 rounded-xl font-display font-semibold text-xs bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 shadow-lg shadow-amber-500/20 transition flex items-center justify-center gap-1.5 active:scale-[0.98]">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.3">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M14.121 14.121L19 19m-7-7l7-7m-7 7l-2.879 2.879M12 12L9.121 9.121m0 5.758a3 3 0 10-4.243 4.243 3 3 0 004.243-4.243zm0-5.758a3 3 0 10-4.243-4.243 3 3 0 004.243 4.243z"/>
+                        </svg>
+                        <span>Cut in Half (50%)</span>
+                    </button>
+
+                    <!-- Flip Side Button -->
+                    <button id="btn-flip-side" class="col-span-2 py-2 px-2.5 rounded-xl font-medium text-xs bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700 transition flex items-center justify-center gap-1.5 active:scale-[0.98]" title="Invert Clipping Plane Direction">
+                        <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/>
+                        </svg>
+                        <span>Flip Side</span>
+                    </button>
+                </div>
+
+                <!-- Slice Controls Container (Dims slightly when Master Slice is Off) -->
+                <div id="slice-controls-body" class="space-y-4 transition-opacity duration-200">
+                    
+                    <!-- Primary Cutting Axis Selector (X, Y, Z) -->
+                    <div class="space-y-1.5">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Cutting Plane Axis</span>
+                            <span id="flipped-badge" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">Normal: -X</span>
+                        </div>
+                        <div class="grid grid-cols-3 gap-1.5 bg-slate-900/90 p-1 rounded-xl border border-slate-800">
+                            <button data-axis="x" class="axis-btn py-1.5 rounded-lg font-mono text-xs font-bold transition flex items-center justify-center gap-1.5 bg-red-500/20 text-red-400 border border-red-500/40">
+                                <span class="w-2 h-2 rounded-full bg-red-500"></span>X-Axis
+                            </button>
+                            <button data-axis="y" class="axis-btn py-1.5 rounded-lg font-mono text-xs font-bold text-slate-400 hover:text-slate-200 transition flex items-center justify-center gap-1.5 border border-transparent">
+                                <span class="w-2 h-2 rounded-full bg-emerald-500"></span>Y-Axis
+                            </button>
+                            <button data-axis="z" class="axis-btn py-1.5 rounded-lg font-mono text-xs font-bold text-slate-400 hover:text-slate-200 transition flex items-center justify-center gap-1.5 border border-transparent">
+                                <span class="w-2 h-2 rounded-full bg-blue-500"></span>Z-Axis
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Continuous Slice Position Slider -->
+                    <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-800/80 space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-300">Plane Offset Position</span>
+                            <div class="flex items-center gap-1.5">
+                                <span id="slice-percent-readout" class="font-mono text-xs font-semibold text-amber-400 tabular-nums">50%</span>
+                                <span class="text-slate-600">|</span>
+                                <span id="slice-mm-readout" class="font-mono text-xs text-slate-300 tabular-nums">0.0 mm</span>
+                            </div>
+                        </div>
+                        <input id="slider-slice-offset" type="range" min="-100" max="100" step="0.5" value="0" class="cad-slider amber-slider">
+                        <div class="flex justify-between text-[10px] font-mono text-slate-400 pt-0.5">
+                            <button data-offset="-50" class="quick-offset-btn hover:text-amber-400 transition">25%</button>
+                            <button data-offset="-25" class="quick-offset-btn hover:text-amber-400 transition">37.5%</button>
+                            <button data-offset="0" class="quick-offset-btn text-amber-400 font-semibold">50% (Center)</button>
+                            <button data-offset="25" class="quick-offset-btn hover:text-amber-400 transition">62.5%</button>
+                            <button data-offset="50" class="quick-offset-btn hover:text-amber-400 transition">75%</button>
+                        </div>
+                    </div>
+
+                    <!-- Plane Angle / Dual-Tilt Controls -->
+                    <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-800/80 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-300">Plane Angle / Tilt</span>
+                            <button id="btn-reset-tilt" class="text-[10px] font-mono text-cyan-400 hover:text-cyan-300 underline">Zero Angles (0°)</button>
+                        </div>
+
+                        <!-- Pitch Tilt A -->
+                        <div class="space-y-1">
+                            <div class="flex justify-between text-xs">
+                                <span class="text-slate-400 text-[11px]">Pitch Tilt (α)</span>
+                                <span id="tilt-a-readout" class="font-mono text-xs text-cyan-400 tabular-nums">0.0°</span>
+                            </div>
+                            <input id="slider-tilt-a" type="range" min="-90" max="90" step="1" value="0" class="cad-slider">
+                        </div>
+
+                        <!-- Roll Tilt B -->
+                        <div class="space-y-1">
+                            <div class="flex justify-between text-xs">
+                                <span class="text-slate-400 text-[11px]">Roll Tilt (β)</span>
+                                <span id="tilt-b-readout" class="font-mono text-xs text-cyan-400 tabular-nums">0.0°</span>
+                            </div>
+                            <input id="slider-tilt-b" type="range" min="-90" max="90" step="1" value="0" class="cad-slider">
+                        </div>
+                    </div>
+
+                    <!-- Visual Indicators & Interior Cross-Section Cap Styling -->
+                    <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-800/80 space-y-2.5">
+                        <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-300 block">Cross-Section Cap & Plane</span>
+                        
+                        <!-- Cap Style Selector -->
+                        <div class="grid grid-cols-3 gap-1 bg-slate-950/70 p-1 rounded-lg border border-slate-800">
+                            <button data-capstyle="amber-hatch" class="cap-style-btn py-1 px-1.5 rounded text-[11px] font-medium bg-amber-500/20 text-amber-300 border border-amber-500/40 transition">
+                                Amber Hatch
+                            </button>
+                            <button data-capstyle="part-hatch" class="cap-style-btn py-1 px-1.5 rounded text-[11px] font-medium text-slate-400 hover:text-slate-200 border border-transparent transition">
+                                Part Hatch
+                            </button>
+                            <button data-capstyle="solid-amber" class="cap-style-btn py-1 px-1.5 rounded text-[11px] font-medium text-slate-400 hover:text-slate-200 border border-transparent transition">
+                                Solid Fill
+                            </button>
+                        </div>
+
+                        <!-- Checkboxes for Plane Helper & Solid Cap -->
+                        <div class="pt-1 space-y-2">
+                            <label class="flex items-center justify-between cursor-pointer text-xs text-slate-300 hover:text-white">
+                                <span class="flex items-center gap-2">
+                                    <span class="w-2 h-2 rounded-sm bg-amber-400"></span>
+                                    Translucent Cutting Plane
+                                </span>
+                                <input type="checkbox" id="chk-plane-helper" checked class="w-4 h-4 accent-amber-500 rounded cursor-pointer">
+                            </label>
+                            <label class="flex items-center justify-between cursor-pointer text-xs text-slate-300 hover:text-white">
+                                <span class="flex items-center gap-2">
+                                    <span class="w-2 h-2 rounded-sm bg-cyan-400"></span>
+                                    Solid Wall Cross-Section Cap
+                                </span>
+                                <input type="checkbox" id="chk-stencil-cap" checked class="w-4 h-4 accent-cyan-500 rounded cursor-pointer">
+                            </label>
+                            <label class="flex items-center justify-between cursor-pointer text-xs text-slate-300 hover:text-white">
+                                <span class="flex items-center gap-2">
+                                    <span class="w-2 h-2 rounded-sm bg-orange-400"></span>
+                                    Highlight Internal Cavity Walls
+                                </span>
+                                <input type="checkbox" id="chk-backface-tint" checked class="w-4 h-4 accent-amber-500 rounded cursor-pointer">
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Assembly Explode & Layer Visibility Section -->
+                <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-800/80 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-300">Assembly Explode</span>
+                        <span id="explode-readout" class="font-mono text-xs text-cyan-400 tabular-nums">0%</span>
+                    </div>
+                    <p id="explode-na-note" class="hidden text-[10px] font-mono text-slate-500 leading-snug">Explode needs 2+ parts — a single imported body has nothing to separate.</p>
+                    <input id="slider-explode" type="range" min="0" max="100" step="1" value="0" class="cad-slider">
+                    
+                    <!-- Component Layers List -->
+                    <div class="pt-2 border-t border-slate-800/80">
+                        <div class="flex items-center justify-between mb-1.5">
+                            <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Internal Layers / Parts</span>
+                            <button id="btn-show-all-parts" class="text-[10px] font-mono text-cyan-400 hover:underline">Show All</button>
+                        </div>
+                        <div id="parts-list-container" class="space-y-1 max-h-36 overflow-y-auto custom-scroll pr-0.5">
+                            <!-- Populated dynamically per model -->
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- Inspector Footer: Keyboard Shortcuts Hint -->
+            <div class="px-3.5 py-2 bg-slate-950/80 border-t border-slate-800/80 flex items-center justify-between text-[10px] font-mono text-slate-400">
+                <span>[C] Slice Toggle</span>
+                <span>[F] Flip</span>
+                <span>[X/Y/Z] Axis</span>
+                <span>[Space] 50%</span>
+            </div>
+        </div>
+    </aside>
+
+    <!-- BOTTOM-LEFT TELEMETRY & CAMERA ORIENTATION BAR -->
+    <div class="fixed bottom-3 left-3 z-20 flex flex-col sm:flex-row items-start sm:items-end gap-2.5 pointer-events-none">
+        
+        <!-- 3D Orientation Triad + Quick View Presets -->
+        <div id="gizmo-panel" class="cad-panel rounded-2xl p-2 flex items-center gap-2 pointer-events-auto">
+            <div id="gizmo-box" class="relative w-16 h-16 flex-shrink-0 bg-slate-950/60 rounded-xl border border-slate-800/80 overflow-hidden" title="Live 3D Axis Orientation">
+                <canvas id="gizmo-canvas" class="w-full h-full"></canvas>
+            </div>
+            <div class="grid grid-cols-2 gap-1 pr-1">
+                <button data-cam="iso" class="cam-preset-btn px-2 py-1 rounded bg-slate-800/90 hover:bg-cyan-500/20 hover:text-cyan-300 text-[10px] font-mono font-semibold text-slate-300 border border-slate-700/80 transition">ISO</button>
+                <button data-cam="front" class="cam-preset-btn px-2 py-1 rounded bg-slate-800/90 hover:bg-cyan-500/20 hover:text-cyan-300 text-[10px] font-mono font-semibold text-slate-300 border border-slate-700/80 transition">FRONT</button>
+                <button data-cam="top" class="cam-preset-btn px-2 py-1 rounded bg-slate-800/90 hover:bg-cyan-500/20 hover:text-cyan-300 text-[10px] font-mono font-semibold text-slate-300 border border-slate-700/80 transition">TOP</button>
+                <button data-cam="right" class="cam-preset-btn px-2 py-1 rounded bg-slate-800/90 hover:bg-cyan-500/20 hover:text-cyan-300 text-[10px] font-mono font-semibold text-slate-300 border border-slate-700/80 transition">RIGHT</button>
+            </div>
+        </div>
+
+        <!-- Telemetry Readout Pill -->
+        <div id="telemetry-panel" class="cad-panel-subtle rounded-xl px-3.5 py-2 pointer-events-auto flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+            <div>
+                <span class="text-[10px] uppercase tracking-wider text-slate-400 block">Bounding Box (X×Y×Z)</span>
+                <span id="telemetry-dims" class="font-mono text-xs font-semibold text-slate-200 tabular-nums">120 × 140 × 120 mm</span>
+            </div>
+            <div class="h-6 w-px bg-slate-700/70 hidden sm:block"></div>
+            <div>
+                <span class="text-[10px] uppercase tracking-wider text-slate-400 block">Topology</span>
+                <span id="telemetry-tris" class="font-mono text-xs text-cyan-400 tabular-nums">24,680 Tris</span>
+            </div>
+            <div class="h-6 w-px bg-slate-700/70 hidden sm:block"></div>
+            <div>
+                <span class="text-[10px] uppercase tracking-wider text-slate-400 block">Section Plane</span>
+                <span id="telemetry-plane" class="font-mono text-xs text-amber-400 tabular-nums">-1.00x + 0.00y + 0.00z = 0.0</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /***********************************************************************
+         * SECTIO // 3D CAD MODEL VIEWER & CROSS-SECTION SLICING ENGINE
+         ***********************************************************************/
+
+        // --- Application State ---
+        const state = {
+            currentModelKey: 'piston',
+            viewMode: 'solid',          // 'solid' | 'wireframe' | 'xray'
+            sliceEnabled: true,
+            sliceAxis: 'x',             // 'x' | 'y' | 'z'
+            sliceOffsetPercent: 0,      // -100 to +100 (0 = 50% Cut in Half)
+            tiltA: 0,                   // -90 to +90 degrees
+            tiltB: 0,                   // -90 to +90 degrees
+            flipSide: false,
+            showPlaneHelper: true,
+            showStencilCap: true,
+            highlightBackfaces: true,
+            capStyle: 'amber-hatch',    // 'amber-hatch' | 'part-hatch' | 'solid-amber'
+            explodeFactor: 0,           // 0 to 1
+            showGrid: true,
+            showBBox: false,
+            caliperMode: false,
+            selectedPartIndex: -1,
+            boundingRadius: 80,
+            bboxSize: new THREE.Vector3(100, 100, 100),
+            bboxCenter: new THREE.Vector3(0, 0, 0),
+            parts: []                   // Array of { name, colorHex, mesh, stencilGroup, capMesh, explodeVec, visible }
+        };
+
+        // --- Core Three.js Globals ---
+        let scene, camera, renderer, controls;
+        let gizmoScene, gizmoCamera, gizmoRenderer;
+        let modelRootGroup, stencilCapGroup, gridHelper, bboxHelperGroup, planeHelperMesh;
+        let clippingPlane, unflippedNormal = new THREE.Vector3(-1, 0, 0);
+        let raycaster = new THREE.Raycaster();
+        let mouse = new THREE.Vector2();
+
+        // --- Caliper Measurement Globals ---
+        let caliperPoints = [];
+        let caliperGroup = null;
+        let dimLabelElements = [];
+
+        // --- CAD Studio Globals ---
+        const PRIM_DEFS = {
+            box:      { labels: ['Size X', 'Size Y', 'Size Z'], defaults: [40, 40, 40], hint: 'Box: X \u00d7 Y \u00d7 Z mm',      build: (a, b, c) => new THREE.BoxGeometry(a, b, c) },
+            cylinder: { labels: ['Radius', 'Height', '\u2014'],    defaults: [20, 50, 0],  hint: 'Cylinder: Radius \u00d7 Height',   build: (a, b) => new THREE.CylinderGeometry(a, a, b, 48) },
+            sphere:   { labels: ['Radius', '\u2014', '\u2014'],        defaults: [24, 0, 0],   hint: 'Sphere: Radius',                  build: (a) => new THREE.SphereGeometry(a, 48, 32) },
+            cone:     { labels: ['Radius', 'Height', '\u2014'],    defaults: [22, 48, 0],  hint: 'Cone: Radius \u00d7 Height',       build: (a, b) => new THREE.ConeGeometry(a, b, 48) },
+            torus:    { labels: ['Ring R', 'Tube r', '\u2014'],    defaults: [26, 8, 0],   hint: 'Torus: Ring R + Tube r',          build: (a, b) => new THREE.TorusGeometry(a, b, 20, 64) },
+            wedge:    { labels: ['Size X', 'Size Y', 'Size Z'], defaults: [40, 40, 40], hint: 'Wedge: X \u00d7 Y \u00d7 Z mm',      build: (a, b, c) => buildWedgeGeometry(a, b, c) }
+        };
+        const primCounters = {};
+
+        // --- Initialize Viewport & Scene ---
+        function init() {
+            const container = document.getElementById('viewport-container');
+
+            // 1. Main Scene
+            scene = new THREE.Scene();
+
+            // 2. Main Camera
+            camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 1, 3000);
+            camera.position.set(175, 130, 195);
+
+            // 3. WebGLRenderer with Stencil Buffer & Local Clipping enabled
+            renderer = new THREE.WebGLRenderer({
+                antialias: true,
+                stencil: true,
+                alpha: true,
+                powerPreference: 'high-performance'
+            });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.localClippingEnabled = true;
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.1;
+            container.appendChild(renderer.domElement);
+
+            // 4. OrbitControls
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.06;
+            controls.maxDistance = 1200;
+            controls.minDistance = 20;
+            controls.target.set(0, 0, 0);
+
+            // 5. Studio CAD Lighting Setup
+            setupLighting();
+
+            // 6. Global Clipping Plane
+            clippingPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);
+
+            // 7. Scene Organizational Groups
+            modelRootGroup = new THREE.Group();
+            scene.add(modelRootGroup);
+
+            stencilCapGroup = new THREE.Group();
+            scene.add(stencilCapGroup);
+
+            caliperGroup = new THREE.Group();
+            scene.add(caliperGroup);
+
+            // 8. Reference CAD Grid & Coordinate Axes
+            setupGridAndHelpers();
+
+            // 9. Visual Cutting Plane Indicator
+            setupCuttingPlaneHelper();
+
+            // 10. 3D Orientation Gizmo (Bottom-Left Triad)
+            initOrientationGizmo();
+
+            // 11. Load Default Multi-Layer Sample Model (Turbo Piston & Cylinder Assembly)
+            loadPresetModel('piston');
+
+            // 12. Bind UI & Window Events
+            bindUIEvents();
+            initCADStudio();
+            initPanelSystem();
+            window.addEventListener('resize', onWindowResize);
+
+            // 13. Start Render Loop
+            animate();
+        }
+
+        // --- Studio CAD Lighting ---
+        function setupLighting() {
+            const hemiLight = new THREE.HemisphereLight(0xE2E8F0, 0x1E293B, 0.85);
+            hemiLight.position.set(0, 250, 0);
+            scene.add(hemiLight);
+
+            const keyLight = new THREE.DirectionalLight(0xFFFFFF, 1.15);
+            keyLight.position.set(160, 240, 180);
+            scene.add(keyLight);
+
+            const fillLight = new THREE.DirectionalLight(0x93C5FD, 0.55);
+            fillLight.position.set(-180, 100, -140);
+            scene.add(fillLight);
+
+            const rimLight = new THREE.DirectionalLight(0xFCD34D, 0.35);
+            rimLight.position.set(0, -180, 120);
+            scene.add(rimLight);
+        }
+
+        // --- Reference CAD Grid & Bounding Box Helpers ---
+        function setupGridAndHelpers() {
+            gridHelper = new THREE.Group();
+
+            const mainGrid = new THREE.GridHelper(280, 28, 0x06B6D4, 0x1E293B);
+            mainGrid.material.opacity = 0.45;
+            mainGrid.material.transparent = true;
+            gridHelper.add(mainGrid);
+
+            const subGrid = new THREE.GridHelper(280, 140, 0x1E293B, 0x0F172A);
+            subGrid.position.y = -0.05;
+            subGrid.material.opacity = 0.28;
+            subGrid.material.transparent = true;
+            gridHelper.add(subGrid);
+
+            gridHelper.position.y = -75;
+            scene.add(gridHelper);
+
+            bboxHelperGroup = new THREE.Group();
+            bboxHelperGroup.visible = state.showBBox;
+            scene.add(bboxHelperGroup);
+        }
+
+        // --- Visual Translucent Cutting Plane Helper ---
+        function setupCuttingPlaneHelper() {
+            planeHelperMesh = new THREE.Group();
+
+            const planeSize = 190;
+            const planeGeo = new THREE.PlaneGeometry(planeSize, planeSize);
+
+            // Translucent amber fill with subtle grid shader
+            const planeMat = new THREE.ShaderMaterial({
+                uniforms: {
+                    uColor: { value: new THREE.Color(0xF59E0B) }
+                },
+                vertexShader: `
+                    varying vec2 vUv;
+                    void main() {
+                        vUv = uv;
+                        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                    }
+                `,
+                fragmentShader: `
+                    varying vec2 vUv;
+                    uniform vec3 uColor;
+                    void main() {
+                        vec2 grid = abs(fract(vUv * 16.0 - 0.5) - 0.5) / fwidth(vUv * 16.0);
+                        float line = min(grid.x, grid.y);
+                        float gridAlpha = 1.0 - min(line, 1.0);
+
+                        // Distance from border
+                        vec2 borderDist = min(vUv, 1.0 - vUv);
+                        float edge = min(borderDist.x, borderDist.y);
+                        float borderHighlight = smoothstep(0.012, 0.0, edge);
+
+                        float alpha = 0.06 + gridAlpha * 0.12 + borderHighlight * 0.65;
+                        gl_FragColor = vec4(uColor, alpha);
+                    }
+                `,
+                transparent: true,
+                depthWrite: false,
+                side: THREE.DoubleSide,
+                extensions: { derivatives: true }
+            });
+
+            const quad = new THREE.Mesh(planeGeo, planeMat);
+            planeHelperMesh.add(quad);
+
+            // Crisp outer border wireframe with corner ticks
+            const borderEdges = new THREE.EdgesGeometry(planeGeo);
+            const borderMat = new THREE.LineBasicMaterial({
+                color: 0xF59E0B,
+                transparent: true,
+                opacity: 0.85
+            });
+            const borderLine = new THREE.LineSegments(borderEdges, borderMat);
+            planeHelperMesh.add(borderLine);
+
+            planeHelperMesh.renderOrder = 950;
+            scene.add(planeHelperMesh);
+        }
+
+        // --- Cross-Section Cap Shader Material (Procedural CAD Hatch + Lighting) ---
+        function createCapShaderMaterial(partColorHex) {
+            return new THREE.ShaderMaterial({
+                uniforms: {
+                    uPartColor: { value: new THREE.Color(partColorHex) },
+                    uAmberColor: { value: new THREE.Color(0xF59E0B) },
+                    uMode: { value: state.capStyle === 'part-hatch' ? 1 : (state.capStyle === 'solid-amber' ? 2 : 0) }
+                },
+                vertexShader: `
+                    varying vec3 vWorldPos;
+                    void main() {
+                        vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+                        vWorldPos = worldPosition.xyz;
+                        gl_Position = projectionMatrix * viewMatrix * worldPosition;
+                    }
+                `,
+                fragmentShader: `
+                    varying vec3 vWorldPos;
+                    uniform vec3 uPartColor;
+                    uniform vec3 uAmberColor;
+                    uniform int uMode;
+
+                    void main() {
+                        // Screen-space + World-space 45-degree technical CAD hatching
+                        float pitch = 6.0;
+                        float coord = (gl_FragCoord.x + gl_FragCoord.y) / pitch;
+                        float stripe = abs(fract(coord) - 0.5);
+                        float hatch = smoothstep(0.14, 0.22, stripe);
+
+                        vec3 baseCol = (uMode == 1) ? mix(uPartColor, vec3(1.0, 0.9, 0.7), 0.25) : uAmberColor;
+                        vec3 darkStripeCol = baseCol * 0.42;
+
+                        vec3 finalColor = (uMode == 2) ? uAmberColor : mix(darkStripeCol, baseCol * 1.12, hatch);
+                        gl_FragColor = vec4(finalColor, 1.0);
+                    }
+                `,
+                side: THREE.DoubleSide,
+                polygonOffset: true,
+                polygonOffsetFactor: -1.0,
+                polygonOffsetUnits: -1.0
+            });
+        }
+
+        // --- Create Stencil Buffer Pass Group for a Single Part Mesh ---
+        function createPartStencilSetup(geometry, partColorHex, partIndex) {
+            const stencilGroup = new THREE.Group();
+            const baseOrder = (partIndex + 1) * 4;
+
+            // Pass 1: Back faces increment stencil buffer
+            const backMat = new THREE.MeshBasicMaterial({
+                depthWrite: false,
+                depthTest: false,
+                colorWrite: false,
+                side: THREE.BackSide,
+                clippingPlanes: [clippingPlane],
+                stencilWrite: true,
+                stencilFunc: THREE.AlwaysStencilFunc,
+                stencilFail: THREE.KeepStencilOp,
+                stencilZFail: THREE.KeepStencilOp,
+                stencilZPass: THREE.IncrementWrapStencilOp
+            });
+            const backMesh = new THREE.Mesh(geometry, backMat);
+            backMesh.renderOrder = baseOrder;
+            stencilGroup.add(backMesh);
+
+            // Pass 2: Front faces decrement stencil buffer
+            const frontMat = new THREE.MeshBasicMaterial({
+                depthWrite: false,
+                depthTest: false,
+                colorWrite: false,
+                side: THREE.FrontSide,
+                clippingPlanes: [clippingPlane],
+                stencilWrite: true,
+                stencilFunc: THREE.AlwaysStencilFunc,
+                stencilFail: THREE.KeepStencilOp,
+                stencilZFail: THREE.KeepStencilOp,
+                stencilZPass: THREE.DecrementWrapStencilOp
+            });
+            const frontMesh = new THREE.Mesh(geometry, frontMat);
+            frontMesh.renderOrder = baseOrder + 1;
+            stencilGroup.add(frontMesh);
+
+            // Pass 3: Cap Plane Mesh renders where Stencil != 0 AND resets Stencil to 0 for the next part
+            const capPlaneGeo = new THREE.PlaneGeometry(500, 500);
+            const capMat = createCapShaderMaterial(partColorHex);
+            capMat.stencilWrite = true;
+            capMat.stencilRef = 0;
+            capMat.stencilFunc = THREE.NotEqualStencilFunc;
+            capMat.stencilFail = THREE.ZeroStencilOp;
+            capMat.stencilZFail = THREE.ZeroStencilOp;
+            capMat.stencilZPass = THREE.ZeroStencilOp;
+
+            const capMesh = new THREE.Mesh(capPlaneGeo, capMat);
+            capMesh.renderOrder = baseOrder + 2;
+
+            return { stencilGroup, capMesh };
+        }
+
+        // --- Create CAD Standard Material with Interior Back-Face Highlight Injection ---
+        function createCADPartMaterial(colorHex, metalness = 0.55, roughness = 0.32) {
+            const mat = new THREE.MeshStandardMaterial({
+                color: new THREE.Color(colorHex),
+                metalness: metalness,
+                roughness: roughness,
+                side: THREE.DoubleSide,
+                clippingPlanes: state.sliceEnabled ? [clippingPlane] : [],
+                clipShadows: true
+            });
+
+            mat.userData.highlightBackfaces = { value: state.highlightBackfaces ? 1.0 : 0.0 };
+
+            // Inject custom shader logic so interior back-faces exposed by slicing have a warm copper/amber tint
+            mat.onBeforeCompile = (shader) => {
+                shader.uniforms.uHighlightBackfaces = mat.userData.highlightBackfaces;
+                shader.fragmentShader = `
+                    uniform float uHighlightBackfaces;
+                ` + shader.fragmentShader;
+
+                shader.fragmentShader = shader.fragmentShader.replace(
+                    '#include <tonemapping_fragment>',
+                    `
+                    if (!gl_FrontFacing && uHighlightBackfaces > 0.5) {
+                        vec3 interiorTint = vec3(0.96, 0.58, 0.12);
+                        gl_FragColor.rgb = mix(gl_FragColor.rgb, interiorTint * (0.45 + 0.55 * length(gl_FragColor.rgb)), 0.52);
+                    }
+                    #include <tonemapping_fragment>
+                    `
+                );
+            };
+
+            return mat;
+        }
+
+        // --- Register a Part into the Scene with Full Stencil Cap & Explode Support ---
+        function addCADPart({ name, geometry, colorHex, metalness = 0.6, roughness = 0.3, explodeVec = new THREE.Vector3(0, 0, 0), basePos = new THREE.Vector3(0, 0, 0), baseRot = new THREE.Euler(0, 0, 0) }) {
+            geometry.computeVertexNormals();
+            const partIndex = state.parts.length;
+
+            const material = createCADPartMaterial(colorHex, metalness, roughness);
+            const mesh = new THREE.Mesh(geometry, material);
+            mesh.position.copy(basePos);
+            mesh.rotation.copy(baseRot);
+            mesh.userData.partName = name;
+            mesh.userData.partIndex = partIndex;
+
+            // Subtle dark CAD feature edge lines on the mesh
+            const edgeGeo = new THREE.EdgesGeometry(geometry, 28);
+            const edgeMat = new THREE.LineBasicMaterial({
+                color: 0x0F172A,
+                transparent: true,
+                opacity: 0.35,
+                clippingPlanes: state.sliceEnabled ? [clippingPlane] : []
+            });
+            const edgeLines = new THREE.LineSegments(edgeGeo, edgeMat);
+            mesh.add(edgeLines);
+
+            const { stencilGroup, capMesh } = createPartStencilSetup(geometry, colorHex, partIndex);
+            stencilGroup.position.copy(basePos);
+            stencilGroup.rotation.copy(baseRot);
+
+            modelRootGroup.add(mesh);
+            modelRootGroup.add(stencilGroup);
+            stencilCapGroup.add(capMesh);
+
+            state.parts.push({
+                name,
+                colorHex,
+                mesh,
+                edgeLines,
+                stencilGroup,
+                capMesh,
+                basePos: basePos.clone(),
+                explodeVec: explodeVec.clone(),
+                visible: true,
+                originalMaterial: material
+            });
+        }
+
+        // --- Clear Current Model & Stencil Passes ---
+        function clearCurrentModel() {
+            state.parts.forEach(p => {
+                p.mesh.geometry.dispose();
+                p.mesh.material.dispose();
+                if (p.edgeLines) {
+                    p.edgeLines.geometry.dispose();
+                    p.edgeLines.material.dispose();
+                }
+                p.capMesh.geometry.dispose();
+                p.capMesh.material.dispose();
+            });
+            state.parts = [];
+            state.selectedPartIndex = -1;
+
+            while (modelRootGroup.children.length > 0) {
+                modelRootGroup.remove(modelRootGroup.children[0]);
+            }
+            while (stencilCapGroup.children.length > 0) {
+                stencilCapGroup.remove(stencilCapGroup.children[0]);
+            }
+            clearCaliperPoints();
+        }
+
+        /***********************************************************************
+         * PROCEDURAL MULTI-LAYERED CAD MODELS WITH REAL WALL THICKNESS
+         ***********************************************************************/
+
+        // Helper: Convert 2D closed profile array [[r, y], ...] into a Closed LatheGeometry
+        function buildClosedLathe(coords, segments = 72) {
+            const pts = coords.map(([r, y]) => new THREE.Vector2(r, y));
+            // Close loop back to first point
+            pts.push(pts[0].clone());
+            const geo = new THREE.LatheGeometry(pts, segments);
+            geo.computeVertexNormals();
+            return geo;
+        }
+
+        // MODEL 1: Turbocharged Piston & Cylinder Assembly (5 Distinct Nested Layers)
+        function buildTurboPistonAssembly() {
+            // Layer 1: Outer Cylinder Block with internal annular Water Cooling Jacket cavities
+            const blockProfile = [
+                [44, -60], [66, -60], [66, -50], [56, -50],
+                [56, -34], [64, -34], [64, -26], [56, -26],
+                [56, -12], [64, -12], [64, -4],  [56, -4],
+                [56,  10], [64,  10], [64,  18], [56,  18],
+                [56,  32], [64,  32], [64,  40], [56,  40],
+                [56,  48], [68,  48], [68,  60], [44,  60],
+                // Step inward to form the internal water cooling jacket cavity!
+                [44,  46], [50,  46], [50,  22], [44,  22],
+                [44,  14], [50,  14], [50, -10], [44, -10],
+                [44, -18], [50, -18], [50, -42], [44, -42]
+            ];
+            addCADPart({
+                name: '1. Outer Cylinder Block & Cooling Jacket',
+                geometry: buildClosedLathe(blockProfile, 72),
+                colorHex: '#64748B',
+                metalness: 0.65,
+                roughness: 0.35,
+                explodeVec: new THREE.Vector3(0, -45, 0)
+            });
+
+            // Layer 2: Precision Steel Cylinder Sleeve / Liner with Stepped Lip
+            const linerProfile = [
+                [38, -56], [44, -56], [44, 52], [48, 52],
+                [48, 58],  [38, 58],  [38, 15], [39.2, 15],
+                [39.2, 5], [38, 5]
+            ];
+            addCADPart({
+                name: '2. Hardened Cylinder Liner Sleeve',
+                geometry: buildClosedLathe(linerProfile, 72),
+                colorHex: '#38BDF8',
+                metalness: 0.7,
+                roughness: 0.22,
+                explodeVec: new THREE.Vector3(0, 20, 0)
+            });
+
+            // Layer 3: Crowned Internal Piston with 3 Piston Ring Grooves & Hollow Under-Skirt
+            const pistonProfile = [
+                [0, 24],   [16, 24],  [26, 28],  [37.4, 28],
+                // 3 Precision Piston Ring Grooves
+                [37.4, 23], [34.2, 23], [34.2, 20.5], [37.4, 20.5],
+                [37.4, 17.5], [34.2, 17.5], [34.2, 15.0], [37.4, 15.0],
+                [37.4, 12.0], [34.2, 12.0], [34.2, 9.5],  [37.4, 9.5],
+                // Piston Skirt
+                [37.4, -22], [32, -22], [32, 6], [22, 14], [12, 14], [0, 14]
+            ];
+            addCADPart({
+                name: '3. Crowned Piston (Ring Grooves)',
+                geometry: buildClosedLathe(pistonProfile, 64),
+                colorHex: '#F59E0B',
+                metalness: 0.6,
+                roughness: 0.28,
+                explodeVec: new THREE.Vector3(0, 65, 0)
+            });
+
+            // Layer 4: Hollow Wrist Pin & Articulated Connecting Rod Core
+            const rodProfile = [
+                [5, -58], [18, -58], [18, -42], [11, -35],
+                [11, 2],  [16, 8],   [16, 13],  [5, 13],
+                [5, -20], [7, -20],  [7, -45],  [5, -45]
+            ];
+            addCADPart({
+                name: '4. Internal Connecting Rod & Pin',
+                geometry: buildClosedLathe(rodProfile, 56),
+                colorHex: '#10B981',
+                metalness: 0.65,
+                roughness: 0.3,
+                explodeVec: new THREE.Vector3(0, -90, 0)
+            });
+
+            // Layer 5: Top Cylinder Head Dome & Central Injector Boss
+            const headProfile = [
+                [6, 60],  [68, 60],  [68, 72],  [52, 72],
+                [46, 82], [22, 82],  [22, 68],  [14, 68],
+                [14, 84], [6, 84],   [6, 74],   [38, 74],
+                [38, 64], [24, 54],  [6, 54]
+            ];
+            addCADPart({
+                name: '5. Cylinder Head & Combustion Dome',
+                geometry: buildClosedLathe(headProfile, 72),
+                colorHex: '#A855F7',
+                metalness: 0.58,
+                roughness: 0.28,
+                explodeVec: new THREE.Vector3(0, 115, 0)
+            });
+        }
+
+        // Helper: Build a Watertight Hollow Tube around a 3D Curve (Outer + Inner Wall)
+        function buildHollowTubeGeometry(curve, tabularSegments, outerRadius, innerRadius, radialSegments) {
+            const outerTube = new THREE.TubeGeometry(curve, tabularSegments, outerRadius, radialSegments, true);
+            const innerTube = new THREE.TubeGeometry(curve, tabularSegments, innerRadius, radialSegments, true);
+
+            // Flip winding order and normals of inner tube so it forms the interior wall of the pipe
+            const innerIndex = innerTube.index.array;
+            for (let i = 0; i < innerIndex.length; i += 3) {
+                const tmp = innerIndex[i];
+                innerIndex[i] = innerIndex[i + 2];
+                innerIndex[i + 2] = tmp;
+            }
+            const innerNorms = innerTube.attributes.normal.array;
+            for (let i = 0; i < innerNorms.length; i++) {
+                innerNorms[i] = -innerNorms[i];
+            }
+
+            // Merge outer and inner tubes into a single closed solid shell
+            const mergedGeo = new THREE.BufferGeometry();
+            const pos1 = outerTube.attributes.position.array;
+            const pos2 = innerTube.attributes.position.array;
+            const norm1 = outerTube.attributes.normal.array;
+            const norm2 = innerTube.attributes.normal.array;
+
+            const combinedPos = new Float32Array(pos1.length + pos2.length);
+            combinedPos.set(pos1, 0);
+            combinedPos.set(pos2, pos1.length);
+
+            const combinedNorm = new Float32Array(norm1.length + norm2.length);
+            combinedNorm.set(norm1, 0);
+            combinedNorm.set(norm2, norm1.length);
+
+            const idx1 = outerTube.index.array;
+            const idx2 = innerTube.index.array;
+            const vertexOffset = pos1.length / 3;
+            const combinedIdx = new Uint32Array(idx1.length + idx2.length);
+            combinedIdx.set(idx1, 0);
+            for (let i = 0; i < idx2.length; i++) {
+                combinedIdx[idx1.length + i] = idx2[i] + vertexOffset;
+            }
+
+            mergedGeo.setAttribute('position', new THREE.BufferAttribute(combinedPos, 3));
+            mergedGeo.setAttribute('normal', new THREE.BufferAttribute(combinedNorm, 3));
+            mergedGeo.setIndex(new THREE.BufferAttribute(combinedIdx, 1));
+            return mergedGeo;
+        }
+
+        // Custom (p, q) Torus Knot 3D Curve
+        class TorusKnotCurve extends THREE.Curve {
+            constructor(radius = 48, tubeScale = 18, p = 2, q = 3) {
+                super();
+                this.radius = radius;
+                this.tubeScale = tubeScale;
+                this.p = p;
+                this.q = q;
+            }
+            getPoint(t, optionalTarget = new THREE.Vector3()) {
+                const phi = t * Math.PI * 2;
+                const cu = Math.cos(this.p * phi);
+                const su = Math.sin(this.p * phi);
+                const quOverP = (this.q / this.p) * (this.p * phi);
+                const cs = Math.cos(quOverP);
+                const r = this.radius + this.tubeScale * cs;
+                const x = r * cu;
+                const y = r * su;
+                const z = this.tubeScale * Math.sin(quOverP) * 1.35;
+                return optionalTarget.set(x, z, y);
+            }
+        }
+
+        // MODEL 2: Hollow Torus Knot Reactor with Nested Plasma Core & Central Hub
+        function buildTorusKnotReactor() {
+            const curve = new TorusKnotCurve(46, 19, 2, 3);
+
+            // Layer 1: Hollow Outer Containment Shell (Real Wall Thickness: 15mm outer, 10.5mm inner)
+            const outerShellGeo = buildHollowTubeGeometry(curve, 180, 15.5, 10.8, 28);
+            addCADPart({
+                name: '1. Hollow Containment Torus Shell',
+                geometry: outerShellGeo,
+                colorHex: '#64748B',
+                metalness: 0.68,
+                roughness: 0.3,
+                explodeVec: new THREE.Vector3(0, 50, 0)
+            });
+
+            // Layer 2: Inner Nested Plasma Conduit Core (Running inside the hollow cavity of Layer 1!)
+            const innerCoreGeo = buildHollowTubeGeometry(curve, 180, 6.2, 2.8, 22);
+            addCADPart({
+                name: '2. Nested Inner Plasma Conduit Core',
+                geometry: innerCoreGeo,
+                colorHex: '#06B6D4',
+                metalness: 0.45,
+                roughness: 0.2,
+                explodeVec: new THREE.Vector3(0, -50, 0)
+            });
+
+            // Layer 3: Central Magnetic Reactor Stator Chamber (Multi-chambered core inside the knot)
+            const statorProfile = [
+                [8, -32], [26, -32], [30, -20], [22, -20],
+                [22, -6], [32, -6],  [32,  6],  [22,  6],
+                [22, 20], [30, 20],  [26, 32],  [8,  32],
+                [8,  20], [15, 20],  [15, -20], [8, -20]
+            ];
+            addCADPart({
+                name: '3. Central Magnetic Stator Core',
+                geometry: buildClosedLathe(statorProfile, 64),
+                colorHex: '#F59E0B',
+                metalness: 0.65,
+                roughness: 0.25,
+                explodeVec: new THREE.Vector3(0, 0, 75)
+            });
+        }
+
+        // MODEL 3: Nested Geodesic Cryo-Sphere (4 Concentric Machined Shells)
+        function buildNestedGeodesicSphere() {
+            // Helper to build a thick hollow sphere with internal ribs via Lathe
+            function createRibbedShellProfile(rIn, rOut, flangeR, ribCount) {
+                const pts = [];
+                const steps = 40;
+                // Outer hemisphere arc from bottom (-PI/2) to top (+PI/2)
+                for (let i = 0; i <= steps; i++) {
+                    const a = -Math.PI / 2 + (i / steps) * Math.PI;
+                    const r = Math.max(8, Math.cos(a) * rOut);
+                    const y = Math.sin(a) * rOut;
+                    // Add equatorial flange
+                    if (Math.abs(a) < 0.08 && flangeR > rOut) {
+                        pts.push([flangeR, y]);
+                    } else {
+                        pts.push([r, y]);
+                    }
+                }
+                // Inner hemisphere arc from top (+PI/2) to bottom (-PI/2) with internal acoustic ribs
+                for (let i = steps; i >= 0; i--) {
+                    const a = -Math.PI / 2 + (i / steps) * Math.PI;
+                    const ribMod = (i % 4 === 0 && i > 4 && i < steps - 4) ? -3.5 : 0;
+                    const r = Math.max(8, Math.cos(a) * (rIn + ribMod));
+                    const y = Math.sin(a) * (rIn + ribMod);
+                    pts.push([r, y]);
+                }
+                return pts;
+            }
+
+            // Layer 1: Outer Faceted Geodesic Shield (Low segments for faceted CAD look)
+            addCADPart({
+                name: '1. Outer Faceted Cryo-Shield',
+                geometry: buildClosedLathe(createRibbedShellProfile(56, 66, 74, 6), 16),
+                colorHex: '#64748B',
+                metalness: 0.65,
+                roughness: 0.35,
+                explodeVec: new THREE.Vector3(75, 0, 0)
+            });
+
+            // Layer 2: Middle Thermal Acoustic Baffle Sphere
+            addCADPart({
+                name: '2. Thermal Acoustic Baffle Shell',
+                geometry: buildClosedLathe(createRibbedShellProfile(38, 46, 50, 8), 48),
+                colorHex: '#38BDF8',
+                metalness: 0.65,
+                roughness: 0.25,
+                explodeVec: new THREE.Vector3(-55, 45, 0)
+            });
+
+            // Layer 3: Inner Gyroscopic Gimbal Chamber
+            addCADPart({
+                name: '3. Inner Gyroscopic Gimbal Ring',
+                geometry: buildClosedLathe(createRibbedShellProfile(22, 29, 32, 4), 48),
+                colorHex: '#10B981',
+                metalness: 0.6,
+                roughness: 0.28,
+                explodeVec: new THREE.Vector3(-55, -45, 0)
+            });
+
+            // Layer 4: Central Faceted Singularity Core
+            const coreGeo = new THREE.IcosahedronGeometry(15, 1);
+            addCADPart({
+                name: '4. Central Crystalline Core',
+                geometry: coreGeo,
+                colorHex: '#F59E0B',
+                metalness: 0.5,
+                roughness: 0.18,
+                explodeVec: new THREE.Vector3(0, 0, 0)
+            });
+        }
+
+        // MODEL 4: Multi-Stage Hydraulic Spool Valve & Helical Spring Assembly
+        function buildHydraulicValveManifold() {
+            // Layer 1: Outer Valve Manifold Body with 3 Internal Annular Fluid Chambers
+            const manifoldProfile = [
+                [26, -68], [58, -68], [58, -54], [46, -54],
+                [46,  54], [58,  54], [58,  68], [26,  68],
+                // Internal stepped fluid galleries
+                [26,  52], [36,  52], [36,  34], [24,  34],
+                [24,  14], [38,  14], [38, -14], [24, -14],
+                [24, -34], [36, -34], [36, -52], [26, -52]
+            ];
+            addCADPart({
+                name: '1. Hydraulic Valve Manifold Housing',
+                geometry: buildClosedLathe(manifoldProfile, 64),
+                colorHex: '#64748B',
+                metalness: 0.68,
+                roughness: 0.32,
+                explodeVec: new THREE.Vector3(0, 0, 0)
+            });
+
+            // Layer 2: Precision Multi-Landed Control Spool
+            const spoolProfile = [
+                [5, -46], [23.5, -46], [23.5, -30], [13, -24],
+                [13, -8], [23.5, -8],  [23.5,   8], [13,   8],
+                [13, 24], [23.5, 30],  [23.5,  42], [16,  42],
+                [16, 34], [5,    34]
+            ];
+            addCADPart({
+                name: '2. Precision Control Spool',
+                geometry: buildClosedLathe(spoolProfile, 64),
+                colorHex: '#F59E0B',
+                metalness: 0.65,
+                roughness: 0.22,
+                explodeVec: new THREE.Vector3(0, -65, 0)
+            });
+
+            // Layer 3: Real 3D Coiled Helical Compression Spring
+            class HelixCurve extends THREE.Curve {
+                getPoint(t, target = new THREE.Vector3()) {
+                    const turns = 5.5;
+                    const angle = t * Math.PI * 2 * turns;
+                    const r = 19.5;
+                    const y = 36 + t * 28;
+                    return target.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
+                }
+            }
+            const springGeo = new THREE.TubeGeometry(new HelixCurve(), 140, 2.8, 16, false);
+            addCADPart({
+                name: '3. Helical Return Spring',
+                geometry: springGeo,
+                colorHex: '#06B6D4',
+                metalness: 0.75,
+                roughness: 0.2,
+                explodeVec: new THREE.Vector3(0, 55, 0)
+            });
+
+            // Layer 4: Top Threaded Retainer Cap
+            const capProfile = [
+                [0, 62],  [14, 62], [14, 48], [23.5, 48],
+                [23.5, 68], [42, 68], [42, 78], [18, 78],
+                [18, 86], [0, 86]
+            ];
+            addCADPart({
+                name: '4. Retainer End Plug',
+                geometry: buildClosedLathe(capProfile, 48),
+                colorHex: '#10B981',
+                metalness: 0.6,
+                roughness: 0.3,
+                explodeVec: new THREE.Vector3(0, 105, 0)
+            });
+        }
+
+        // --- Load Selected Built-in Preset Model ---
+        function loadPresetModel(modelKey) {
+            if (modelKey === 'custom') {
+                document.getElementById('model-select').value = state.currentModelKey;
+                return;
+            }
+            state.currentModelKey = modelKey;
+            clearCurrentModel();
+
+            // Reset explode on new model load
+            state.explodeFactor = 0;
+            document.getElementById('slider-explode').value = 0;
+            document.getElementById('explode-readout').textContent = '0%';
+
+            if (modelKey === 'piston') buildTurboPistonAssembly();
+            else if (modelKey === 'reactor') buildTorusKnotReactor();
+            else if (modelKey === 'geodesic') buildNestedGeodesicSphere();
+            else if (modelKey === 'valve') buildHydraulicValveManifold();
+
+            finalizeModelSetup();
+        }
+
+        // --- Compute Model Bounds, Populate Layer UI, and Sync Clipping ---
+        function finalizeModelSetup() {
+            // Compute overall bounding box
+            const box = new THREE.Box3();
+            let totalTris = 0;
+
+            state.parts.forEach(p => {
+                p.mesh.updateMatrixWorld(true);
+                box.expandByObject(p.mesh);
+                const geom = p.mesh.geometry;
+                if (geom.index) {
+                    totalTris += geom.index.count / 3;
+                } else if (geom.attributes.position) {
+                    totalTris += geom.attributes.position.count / 3;
+                }
+            });
+
+            box.getSize(state.bboxSize);
+            box.getCenter(state.bboxCenter);
+            state.boundingRadius = Math.max(state.bboxSize.x, state.bboxSize.y, state.bboxSize.z) * 0.62;
+
+            // Position reference floor grid cleanly just below the model bottom
+            gridHelper.position.y = box.min.y - 8;
+
+            // Update telemetry readouts
+            document.getElementById('telemetry-dims').textContent =
+                `${state.bboxSize.x.toFixed(1)} × ${state.bboxSize.y.toFixed(1)} × ${state.bboxSize.z.toFixed(1)} mm`;
+            document.getElementById('telemetry-tris').textContent =
+                `${Math.round(totalTris).toLocaleString()} Tris (${state.parts.length} ${state.parts.length === 1 ? 'Part' : 'Parts'})`;
+
+            // Rebuild 3D Bounding Box & Dimension Labels
+            rebuildBoundingBoxHelper(box);
+
+            // Populate Parts / Layers Visibility List in Inspector
+            renderPartsHierarchyUI();
+
+            // Apply current View Mode & Clipping Plane
+            applyViewMode(state.viewMode);
+            updateClippingPlane();
+
+            // Sync explode availability (needs 2+ parts) & CAD Studio body editor
+            updateExplodeAvailability();
+            updateBodyEditorUI();
+        }
+
+        // --- Render Component Layers Visibility List ---
+        function renderPartsHierarchyUI() {
+            const container = document.getElementById('parts-list-container');
+            container.innerHTML = '';
+
+            state.parts.forEach((part, idx) => {
+                const row = document.createElement('div');
+                row.className = 'flex items-center justify-between px-2 py-1 rounded-lg bg-slate-950/60 hover:bg-slate-800/80 border border-slate-800/80 text-xs transition cursor-pointer';
+                row.innerHTML = `
+                    <div class="flex items-center gap-2 truncate pr-2">
+                        <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background-color: ${part.colorHex}"></span>
+                        <span class="truncate text-[11px] text-slate-200 font-medium">${part.name}</span>
+                    </div>
+                    <input type="checkbox" data-part-idx="${idx}" ${part.visible ? 'checked' : ''} class="w-3.5 h-3.5 accent-cyan-500 rounded cursor-pointer flex-shrink-0">
+                `;
+                const checkbox = row.querySelector('input');
+                row.addEventListener('click', (e) => {
+                    if (e.target !== checkbox) {
+                        checkbox.checked = !checkbox.checked;
+                    }
+                    part.visible = checkbox.checked;
+                    syncPartVisibility();
+                });
+                container.appendChild(row);
+            });
+        }
+
+        function syncPartVisibility() {
+            state.parts.forEach(part => {
+                part.mesh.visible = part.visible;
+                part.stencilGroup.visible = part.visible && state.sliceEnabled && state.showStencilCap && state.viewMode === 'solid';
+                part.capMesh.visible = part.visible && state.sliceEnabled && state.showStencilCap && state.viewMode === 'solid';
+            });
+        }
+
+        // --- Explode only applies to multi-part assemblies (single imported body => N/A) ---
+        function updateExplodeAvailability() {
+            const multi = state.parts.length > 1;
+            const slider = document.getElementById('slider-explode');
+            const btn = document.getElementById('btn-explode-toggle');
+            const note = document.getElementById('explode-na-note');
+
+            slider.disabled = !multi;
+            btn.disabled = !multi;
+            note.classList.toggle('hidden', multi);
+            slider.classList.toggle('opacity-40', !multi);
+            btn.classList.toggle('opacity-40', !multi);
+
+            if (!multi && state.explodeFactor !== 0) {
+                applyExplodeView(0);
+            }
+        }
+
+        /***********************************************************************
+         * CLIPPING PLANE & CROSS-SECTION ENGINE
+         ***********************************************************************/
+        function updateClippingPlane() {
+            // 1. Base axis normal
+            const baseNormal = new THREE.Vector3();
+            if (state.sliceAxis === 'x') baseNormal.set(-1, 0, 0);
+            else if (state.sliceAxis === 'y') baseNormal.set(0, -1, 0);
+            else baseNormal.set(0, 0, -1);
+
+            // 2. Apply Pitch (tiltA) & Roll (tiltB) Euler rotations
+            const radA = THREE.MathUtils.degToRad(state.tiltA);
+            const radB = THREE.MathUtils.degToRad(state.tiltB);
+            const euler = new THREE.Euler();
+
+            if (state.sliceAxis === 'x') {
+                euler.set(0, radA, radB, 'XYZ');
+            } else if (state.sliceAxis === 'y') {
+                euler.set(radA, 0, radB, 'XYZ');
+            } else {
+                euler.set(radA, radB, 0, 'XYZ');
+            }
+
+            unflippedNormal.copy(baseNormal).applyEuler(euler).normalize();
+
+            // 3. Compute physical offset in mm from model center (-100% to +100% of half-span)
+            const halfSpan = state.boundingRadius;
+            const offsetMm = (state.sliceOffsetPercent / 100) * halfSpan;
+
+            // Point in world space through which the plane passes
+            const planePoint = state.bboxCenter.clone().addScaledVector(unflippedNormal, -offsetMm);
+
+            // 4. Apply Flip Side toggle without shifting the spatial location of the plane
+            const effectiveNormal = unflippedNormal.clone();
+            if (state.flipSide) {
+                effectiveNormal.negate();
+            }
+
+            clippingPlane.setFromNormalAndCoplanarPoint(effectiveNormal, planePoint);
+
+            // 5. Orient & position the Visual Cutting Plane Helper and all Stencil Cap Meshes
+            const lookTarget = planePoint.clone().add(effectiveNormal);
+            planeHelperMesh.position.copy(planePoint);
+            planeHelperMesh.lookAt(lookTarget);
+            planeHelperMesh.visible = state.sliceEnabled && state.showPlaneHelper;
+
+            state.parts.forEach((p, idx) => {
+                // Slightly offset each part's cap mesh along the plane normal to prevent any co-planar Z-fighting
+                p.capMesh.position.copy(planePoint).addScaledVector(effectiveNormal, idx * 0.002);
+                p.capMesh.lookAt(lookTarget);
+
+                // Sync active clipping planes on part materials
+                const activePlanes = state.sliceEnabled ? [clippingPlane] : [];
+                p.mesh.material.clippingPlanes = activePlanes;
+                if (p.edgeLines) p.edgeLines.material.clippingPlanes = activePlanes;
+
+                // Update cap style uniform
+                const styleInt = state.capStyle === 'part-hatch' ? 1 : (state.capStyle === 'solid-amber' ? 2 : 0);
+                p.capMesh.material.uniforms.uMode.value = styleInt;
+            });
+
+            syncPartVisibility();
+
+            // 6. Update UI Telemetry & Readouts
+            const pct50 = 50 + (state.sliceOffsetPercent / 2);
+            document.getElementById('slice-percent-readout').textContent = `${pct50.toFixed(1)}%`;
+            document.getElementById('slice-mm-readout').textContent = `${offsetMm >= 0 ? '+' : ''}${offsetMm.toFixed(1)} mm`;
+
+            const signChar = state.flipSide ? '+' : '-';
+            document.getElementById('flipped-badge').textContent = `Normal: ${signChar}${state.sliceAxis.toUpperCase()}`;
+
+            document.getElementById('telemetry-plane').textContent = state.sliceEnabled
+                ? `${effectiveNormal.x.toFixed(2)}x + ${effectiveNormal.y.toFixed(2)}y + ${effectiveNormal.z.toFixed(2)}z = ${(-clippingPlane.constant).toFixed(1)}`
+                : 'Slicing Disabled (Full Solid)';
+        }
+
+        // --- Apply View Modes (Solid, Wireframe, X-Ray) ---
+        function applyViewMode(mode) {
+            state.viewMode = mode;
+            const activePlanes = state.sliceEnabled ? [clippingPlane] : [];
+
+            state.parts.forEach(p => {
+                if (mode === 'solid') {
+                    p.mesh.material = p.originalMaterial;
+                    p.mesh.material.wireframe = false;
+                    p.mesh.material.transparent = false;
+                    p.mesh.material.opacity = 1.0;
+                    p.mesh.material.depthWrite = true;
+                    p.mesh.material.clippingPlanes = activePlanes;
+                    if (p.edgeLines) p.edgeLines.visible = true;
+                } else if (mode === 'wireframe') {
+                    p.mesh.material = p.originalMaterial;
+                    p.mesh.material.wireframe = true;
+                    p.mesh.material.transparent = false;
+                    p.mesh.material.opacity = 1.0;
+                    p.mesh.material.clippingPlanes = activePlanes;
+                    if (p.edgeLines) p.edgeLines.visible = false;
+                } else if (mode === 'xray') {
+                    p.mesh.material = new THREE.MeshPhysicalMaterial({
+                        color: new THREE.Color(p.colorHex),
+                        metalness: 0.2,
+                        roughness: 0.15,
+                        transparent: true,
+                        opacity: 0.28,
+                        depthWrite: false,
+                        side: THREE.DoubleSide,
+                        clippingPlanes: activePlanes
+                    });
+                    if (p.edgeLines) {
+                        p.edgeLines.visible = true;
+                        p.edgeLines.material.opacity = 0.55;
+                    }
+                }
+            });
+
+            syncPartVisibility();
+            applySelectionHighlight();
+
+            // Update Top Bar View Mode Buttons
+            document.querySelectorAll('.view-mode-btn').forEach(btn => {
+                const isCurrent = btn.dataset.viewmode === mode;
+                btn.className = isCurrent
+                    ? 'view-mode-btn px-2.5 py-1 rounded-md text-xs font-medium transition flex items-center gap-1.5 bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+                    : 'view-mode-btn px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-slate-200 transition flex items-center gap-1.5 border border-transparent';
+            });
+        }
+
+        // --- Apply Exploded View Offset to Multi-Part Assemblies ---
+        function applyExplodeView(factor) {
+            state.explodeFactor = factor;
+            state.parts.forEach(p => {
+                const targetPos = p.basePos.clone().addScaledVector(p.explodeVec, factor);
+                p.mesh.position.copy(targetPos);
+                p.stencilGroup.position.copy(targetPos);
+            });
+        }
+
+        /***********************************************************************
+         * 3D BOUNDING BOX & POINT-TO-POINT CALIPER MEASUREMENT TOOLS
+         ***********************************************************************/
+        function rebuildBoundingBoxHelper(box) {
+            while (bboxHelperGroup.children.length > 0) {
+                bboxHelperGroup.remove(bboxHelperGroup.children[0]);
+            }
+            dimLabelElements.forEach(el => el.remove());
+            dimLabelElements = [];
+
+            const size = new THREE.Vector3();
+            const center = new THREE.Vector3();
+            box.getSize(size);
+            box.getCenter(center);
+
+            const boxGeo = new THREE.BoxGeometry(size.x, size.y, size.z);
+            const edges = new THREE.EdgesGeometry(boxGeo);
+            const lineMat = new THREE.LineBasicMaterial({ color: 0x06B6D4, transparent: true, opacity: 0.75 });
+            const wireframeBox = new THREE.LineSegments(edges, lineMat);
+            wireframeBox.position.copy(center);
+            bboxHelperGroup.add(wireframeBox);
+
+            // Create 3 floating HTML dimension labels for X, Y, Z edges
+            const labelsContainer = document.getElementById('labels-container');
+            const dimConfigs = [
+                { text: `X: ${size.x.toFixed(1)} mm`, pos: new THREE.Vector3(center.x, box.min.y - 6, box.max.z + 6), color: '#EF4444' },
+                { text: `Y: ${size.y.toFixed(1)} mm`, pos: new THREE.Vector3(box.max.x + 8, center.y, box.max.z + 8), color: '#10B981' },
+                { text: `Z: ${size.z.toFixed(1)} mm`, pos: new THREE.Vector3(box.max.x + 8, box.min.y - 6, center.z), color: '#3B82F6' }
+            ];
+
+            dimConfigs.forEach(cfg => {
+                const el = document.createElement('div');
+                el.className = 'dim-label';
+                el.style.borderColor = cfg.color;
+                el.textContent = cfg.text;
+                el.style.display = state.showBBox ? 'block' : 'none';
+                labelsContainer.appendChild(el);
+                dimLabelElements.push({ el, worldPos: cfg.pos, type: 'bbox' });
+            });
+        }
+
+        // --- Interactive Point-to-Point Caliper Tool ---
+        function handleViewportClickForCaliper(event) {
+            if (!state.caliperMode) return;
+
+            const rect = renderer.domElement.getBoundingClientRect();
+            mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+            mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+
+            const pickableMeshes = state.parts.filter(p => p.visible).map(p => p.mesh);
+            const intersects = raycaster.intersectObjects(pickableMeshes, false);
+
+            // Filter out intersections that are clipped away by the active clipping plane
+            const validHit = intersects.find(hit => {
+                if (!state.sliceEnabled) return true;
+                return clippingPlane.distanceToPoint(hit.point) >= -0.05;
+            });
+
+            if (!validHit) return;
+
+            if (caliperPoints.length >= 2) {
+                clearCaliperPoints();
+            }
+
+            caliperPoints.push(validHit.point.clone());
+
+            // Add glowing emerald marker sphere
+            const markerGeo = new THREE.SphereGeometry(2.2, 16, 16);
+            const markerMat = new THREE.MeshBasicMaterial({ color: 0x10B981, depthTest: false });
+            const marker = new THREE.Mesh(markerGeo, markerMat);
+            marker.position.copy(validHit.point);
+            marker.renderOrder = 999;
+            caliperGroup.add(marker);
+
+            if (caliperPoints.length === 1) {
+                document.getElementById('caliper-status-text').textContent = 'Point 1 placed — Click second point to measure distance';
+            } else if (caliperPoints.length === 2) {
+                const p1 = caliperPoints[0];
+                const p2 = caliperPoints[1];
+                const dist = p1.distanceTo(p2);
+
+                const lineGeo = new THREE.BufferGeometry().setFromPoints([p1, p2]);
+                const lineMat = new THREE.LineBasicMaterial({ color: 0x10B981, linewidth: 2, depthTest: false });
+                const line = new THREE.Line(lineGeo, lineMat);
+                line.renderOrder = 998;
+                caliperGroup.add(line);
+
+                const midPoint = p1.clone().add(p2).multiplyScalar(0.5);
+                const el = document.createElement('div');
+                el.className = 'dim-label';
+                el.style.borderColor = '#10B981';
+                el.style.backgroundColor = 'rgba(6, 78, 59, 0.92)';
+                el.style.color = '#A7F3D0';
+                el.textContent = `Δ ${dist.toFixed(2)} mm`;
+                document.getElementById('labels-container').appendChild(el);
+                dimLabelElements.push({ el, worldPos: midPoint, type: 'caliper' });
+
+                document.getElementById('caliper-status-text').textContent = `Measured Distance: ${dist.toFixed(2)} mm (Click anywhere on model for new measurement)`;
+            }
+        }
+
+        function clearCaliperPoints() {
+            caliperPoints = [];
+            while (caliperGroup.children.length > 0) {
+                caliperGroup.remove(caliperGroup.children[0]);
+            }
+            dimLabelElements = dimLabelElements.filter(item => {
+                if (item.type === 'caliper') {
+                    item.el.remove();
+                    return false;
+                }
+                return true;
+            });
+            if (state.caliperMode) {
+                document.getElementById('caliper-status-text').textContent = 'Click any 2 points on the model or cross-section to measure distance';
+            }
+        }
+
+        // Update screen positions of 3D floating HTML labels
+        function updateFloatingLabels() {
+            const widthHalf = window.innerWidth / 2;
+            const heightHalf = window.innerHeight / 2;
+
+            dimLabelElements.forEach(item => {
+                if (item.type === 'bbox' && !state.showBBox) {
+                    item.el.style.display = 'none';
+                    return;
+                }
+                const proj = item.worldPos.clone().project(camera);
+                if (proj.z > 1) {
+                    item.el.style.display = 'none';
+                    return;
+                }
+                item.el.style.display = 'block';
+                const x = (proj.x * widthHalf) + widthHalf;
+                const y = -(proj.y * heightHalf) + heightHalf;
+                item.el.style.left = `${x}px`;
+                item.el.style.top = `${y}px`;
+            });
+        }
+
+        /***********************************************************************
+         * CUSTOM FILE PARSERS (.STL Binary/ASCII & .OBJ Wavefront)
+         ***********************************************************************/
+        function handleCustomFileUpload(file) {
+            if (!file) return;
+            const ext = file.name.split('.').pop().toLowerCase();
+
+            if (ext === 'stl') {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    try {
+                        const geometry = parseSTL(e.target.result);
+                        loadCustomGeometryIntoScene(geometry, file.name);
+                    } catch (err) {
+                        console.error('STL Parse Error:', err);
+                    }
+                };
+                reader.readAsArrayBuffer(file);
+            } else if (ext === 'obj') {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    try {
+                        const geometry = parseOBJ(e.target.result);
+                        loadCustomGeometryIntoScene(geometry, file.name);
+                    } catch (err) {
+                        console.error('OBJ Parse Error:', err);
+                    }
+                };
+                reader.readAsText(file);
+            }
+        }
+
+        function loadCustomGeometryIntoScene(geometry, filename) {
+            clearCurrentModel();
+
+            // Reset explode state & reflect the import in the Assembly selector
+            state.explodeFactor = 0;
+            state.currentModelKey = 'custom';
+            document.getElementById('slider-explode').value = 0;
+            document.getElementById('explode-readout').textContent = '0%';
+            document.getElementById('model-select').value = 'custom';
+
+            // Center and normalize geometry to fit cleanly inside our 130mm CAD workspace
+            geometry.computeBoundingBox();
+            const box = geometry.boundingBox;
+            const center = new THREE.Vector3();
+            const size = new THREE.Vector3();
+            box.getCenter(center);
+            box.getSize(size);
+
+            geometry.translate(-center.x, -center.y, -center.z);
+            const maxDim = Math.max(size.x, size.y, size.z) || 1;
+            const scaleFactor = 125 / maxDim;
+            geometry.scale(scaleFactor, scaleFactor, scaleFactor);
+            geometry.computeVertexNormals();
+
+            addCADPart({
+                name: filename,
+                geometry: geometry,
+                colorHex: '#38BDF8',
+                metalness: 0.55,
+                roughness: 0.3,
+                explodeVec: new THREE.Vector3(0, 0, 0)
+            });
+
+            finalizeModelSetup();
+        }
+
+        // Fast Binary & ASCII STL Parser
+        function parseSTL(buffer) {
+            const dv = new DataView(buffer);
+            const isBinary = () => {
+                if (buffer.byteLength < 84) return false;
+                const faceCount = dv.getUint32(80, true);
+                return buffer.byteLength === 84 + faceCount * 50;
+            };
+
+            if (isBinary()) {
+                const faces = dv.getUint32(80, true);
+                const positions = new Float32Array(faces * 9);
+                const normals = new Float32Array(faces * 9);
+                let offset = 84;
+
+                for (let i = 0; i < faces; i++) {
+                    const nx = dv.getFloat32(offset, true);
+                    const ny = dv.getFloat32(offset + 4, true);
+                    const nz = dv.getFloat32(offset + 8, true);
+                    offset += 12;
+
+                    for (let v = 0; v < 3; v++) {
+                        const idx = i * 9 + v * 3;
+                        positions[idx] = dv.getFloat32(offset, true);
+                        positions[idx + 1] = dv.getFloat32(offset + 4, true);
+                        positions[idx + 2] = dv.getFloat32(offset + 8, true);
+                        normals[idx] = nx;
+                        normals[idx + 1] = ny;
+                        normals[idx + 2] = nz;
+                        offset += 12;
+                    }
+                    offset += 2;
+                }
+                const geo = new THREE.BufferGeometry();
+                geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+                geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+                return geo;
+            } else {
+                const text = new TextDecoder().decode(buffer);
+                const positions = [];
+                const vertexRegex = /vertex\s+([\d.+\-eE]+)\s+([\d.+\-eE]+)\s+([\d.+\-eE]+)/g;
+                let match;
+                while ((match = vertexRegex.exec(text)) !== null) {
+                    positions.push(parseFloat(match[1]), parseFloat(match[2]), parseFloat(match[3]));
+                }
+                const geo = new THREE.BufferGeometry();
+                geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+                geo.computeVertexNormals();
+                return geo;
+            }
+        }
+
+        // Clean Wavefront .OBJ Parser
+        function parseOBJ(text) {
+            const verts = [];
+            const outPositions = [];
+            const lines = text.split('\n');
+
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i].trim();
+                if (line.startsWith('v ')) {
+                    const parts = line.split(/\s+/);
+                    verts.push([parseFloat(parts[1]), parseFloat(parts[2]), parseFloat(parts[3])]);
+                } else if (line.startsWith('f ')) {
+                    const parts = line.split(/\s+/).slice(1);
+                    const indices = parts.map(p => {
+                        const idx = parseInt(p.split('/')[0], 10);
+                        return idx < 0 ? verts.length + idx : idx - 1;
+                    });
+                    for (let j = 1; j < indices.length - 1; j++) {
+                        const v0 = verts[indices[0]];
+                        const v1 = verts[indices[j]];
+                        const v2 = verts[indices[j + 1]];
+                        if (v0 && v1 && v2) {
+                            outPositions.push(...v0, ...v1, ...v2);
+                        }
+                    }
+                }
+            }
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(outPositions, 3));
+            geo.computeVertexNormals();
+            return geo;
+        }
+
+        /***********************************************************************
+         * CAD STUDIO // PARAMETRIC PRIMITIVES & BODY TRANSFORM EDITOR
+         ***********************************************************************/
+        function buildWedgeGeometry(a, b, c) {
+            const shape = new THREE.Shape();
+            shape.moveTo(-a / 2, -b / 2);
+            shape.lineTo(a / 2, -b / 2);
+            shape.lineTo(-a / 2, b / 2);
+            shape.closePath();
+            const geo = new THREE.ExtrudeGeometry(shape, { depth: c, bevelEnabled: false });
+            geo.translate(0, 0, -c / 2);
+            return geo;
+        }
+
+        function readNum(id) {
+            const v = parseFloat(document.getElementById(id).value);
+            return isNaN(v) ? 0 : v;
+        }
+
+        function updatePrimitiveParamLabels(type) {
+            const def = PRIM_DEFS[type];
+            if (!def) return;
+            document.getElementById('prim-label-a').textContent = def.labels[0];
+            document.getElementById('prim-label-b').textContent = def.labels[1];
+            document.getElementById('prim-label-c').textContent = def.labels[2];
+            document.getElementById('prim-hint').textContent = def.hint;
+        }
+
+        function addCADPrimitive(type) {
+            const def = PRIM_DEFS[type];
+            if (!def) return;
+            updatePrimitiveParamLabels(type);
+
+            const a = readNum('prim-a') || def.defaults[0];
+            const b = readNum('prim-b') || def.defaults[1];
+            const c = readNum('prim-c') || def.defaults[2];
+            const geometry = def.build(a, b, c);
+
+            primCounters[type] = (primCounters[type] || 0) + 1;
+            const slot = primCounters[type] - 1;
+            const name = type.charAt(0).toUpperCase() + type.slice(1) + ' ' + primCounters[type];
+            const color = document.getElementById('prim-color').value || '#38BDF8';
+            const partIndex = state.parts.length;
+
+            addCADPart({
+                name,
+                geometry,
+                colorHex: color,
+                metalness: 0.45,
+                roughness: 0.35,
+                explodeVec: new THREE.Vector3(0, 70, 0),
+                basePos: new THREE.Vector3((slot % 4) * 34 - 51, 0, Math.floor(slot / 4) * 34 - 17)
+            });
+
+            finalizeModelSetup();
+            selectPart(partIndex);
+        }
+
+        function applySelectionHighlight() {
+            state.parts.forEach((p, i) => {
+                const mat = p.mesh.material;
+                if (mat && mat.emissive) {
+                    if (i === state.selectedPartIndex) {
+                        mat.emissive.setHex(0xF59E0B);
+                        mat.emissiveIntensity = 0.3;
+                    } else {
+                        mat.emissive.setHex(0x000000);
+                        mat.emissiveIntensity = 1.0;
+                    }
+                }
+            });
+        }
+
+        function selectPart(idx) {
+            if (typeof idx !== 'number' || isNaN(idx) || idx < 0 || idx >= state.parts.length) idx = -1;
+            state.selectedPartIndex = idx;
+            applySelectionHighlight();
+            updateBodyEditorUI();
+        }
+
+        function updateBodyEditorUI() {
+            const sel = document.getElementById('body-select');
+            if (!sel) return;
+
+            sel.innerHTML = '';
+            sel.add(new Option('\u2014 none \u2014', '-1'));
+            state.parts.forEach((p, i) => sel.add(new Option(`${i + 1}. ${p.name}`, String(i))));
+
+            if (state.selectedPartIndex >= state.parts.length) state.selectedPartIndex = -1;
+            sel.value = String(state.selectedPartIndex);
+
+            const p = state.parts[state.selectedPartIndex];
+            const inputIds = ['body-pos-x', 'body-pos-y', 'body-pos-z', 'body-rot-x', 'body-rot-y', 'body-rot-z', 'body-scale'];
+            inputIds.forEach(id => { document.getElementById(id).disabled = !p; });
+
+            if (p) {
+                document.getElementById('body-pos-x').value = p.mesh.position.x.toFixed(1);
+                document.getElementById('body-pos-y').value = p.mesh.position.y.toFixed(1);
+                document.getElementById('body-pos-z').value = p.mesh.position.z.toFixed(1);
+                document.getElementById('body-rot-x').value = Math.round(THREE.MathUtils.radToDeg(p.mesh.rotation.x));
+                document.getElementById('body-rot-y').value = Math.round(THREE.MathUtils.radToDeg(p.mesh.rotation.y));
+                document.getElementById('body-rot-z').value = Math.round(THREE.MathUtils.radToDeg(p.mesh.rotation.z));
+                const scalePct = Math.round((p.mesh.scale.x || 1) * 100);
+                document.getElementById('body-scale').value = scalePct;
+                document.getElementById('body-scale-readout').textContent = `${scalePct}%`;
+            }
+        }
+
+        function applyBodyTransform() {
+            const p = state.parts[state.selectedPartIndex];
+            if (!p) return;
+
+            const pos = new THREE.Vector3(readNum('body-pos-x'), readNum('body-pos-y'), readNum('body-pos-z'));
+            const rot = new THREE.Euler(
+                THREE.MathUtils.degToRad(readNum('body-rot-x')),
+                THREE.MathUtils.degToRad(readNum('body-rot-y')),
+                THREE.MathUtils.degToRad(readNum('body-rot-z'))
+            );
+
+            p.mesh.position.copy(pos);
+            p.mesh.rotation.copy(rot);
+            p.stencilGroup.position.copy(pos);
+            p.stencilGroup.rotation.copy(rot);
+
+            // Keep explode math consistent: basePos tracks the un-exploded position
+            p.basePos.copy(pos).addScaledVector(p.explodeVec, -state.explodeFactor);
+        }
+
+        function applyBodyScale(scale) {
+            const p = state.parts[state.selectedPartIndex];
+            if (!p) return;
+            const s = Math.max(0.05, scale);
+            p.mesh.scale.setScalar(s);
+            p.stencilGroup.scale.setScalar(s);
+        }
+
+        function duplicateSelectedBody() {
+            const p = state.parts[state.selectedPartIndex];
+            if (!p) return;
+            addCADPart({
+                name: p.name + ' (copy)',
+                geometry: p.mesh.geometry.clone(),
+                colorHex: '#' + p.originalMaterial.color.getHexString(),
+                metalness: p.originalMaterial.metalness,
+                roughness: p.originalMaterial.roughness,
+                explodeVec: p.explodeVec.clone(),
+                basePos: p.basePos.clone().add(new THREE.Vector3(18, 0, 18))
+            });
+            finalizeModelSetup();
+            selectPart(state.parts.length - 1);
+        }
+
+        function centerSelectedBody() {
+            if (!state.parts[state.selectedPartIndex]) return;
+            ['body-pos-x', 'body-pos-y', 'body-pos-z'].forEach(id => { document.getElementById(id).value = 0; });
+            applyBodyTransform();
+            updateBodyEditorUI();
+        }
+
+        function deleteSelectedBody() {
+            const idx = state.selectedPartIndex;
+            if (idx < 0 || !state.parts[idx]) return;
+            const p = state.parts[idx];
+
+            modelRootGroup.remove(p.mesh);
+            modelRootGroup.remove(p.stencilGroup);
+            stencilCapGroup.remove(p.capMesh);
+
+            p.mesh.geometry.dispose();
+            if (p.originalMaterial) p.originalMaterial.dispose();
+            if (p.mesh.material && p.mesh.material !== p.originalMaterial) p.mesh.material.dispose();
+            if (p.edgeLines) {
+                p.edgeLines.geometry.dispose();
+                p.edgeLines.material.dispose();
+            }
+            p.capMesh.geometry.dispose();
+            p.capMesh.material.dispose();
+
+            state.parts.splice(idx, 1);
+            state.selectedPartIndex = -1;
+            finalizeModelSetup();
+        }
+
+        function initCADStudio() {
+            document.querySelectorAll('.prim-btn').forEach(btn => {
+                btn.addEventListener('click', () => addCADPrimitive(btn.dataset.prim));
+            });
+
+            document.getElementById('body-select').addEventListener('change', (e) => {
+                selectPart(parseInt(e.target.value, 10));
+            });
+
+            ['body-pos-x', 'body-pos-y', 'body-pos-z', 'body-rot-x', 'body-rot-y', 'body-rot-z'].forEach(id => {
+                document.getElementById(id).addEventListener('input', applyBodyTransform);
+            });
+
+            const scaleSlider = document.getElementById('body-scale');
+            scaleSlider.addEventListener('input', () => {
+                document.getElementById('body-scale-readout').textContent = `${scaleSlider.value}%`;
+                applyBodyScale(parseFloat(scaleSlider.value) / 100);
+            });
+
+            document.getElementById('btn-body-duplicate').addEventListener('click', duplicateSelectedBody);
+            document.getElementById('btn-body-center').addEventListener('click', centerSelectedBody);
+            document.getElementById('btn-body-delete').addEventListener('click', deleteSelectedBody);
+        }
+
+        /***********************************************************************
+         * FLOATING PANEL MANAGER // DRAG TO MOVE + CORNER RESIZE FOR ALL BOXES
+         ***********************************************************************/
+        function enableDragResize(el, opts = {}) {
+            if (!el) return;
+            const rect = el.getBoundingClientRect();
+
+            el.style.position = 'fixed';
+            el.style.left = rect.left + 'px';
+            el.style.top = rect.top + 'px';
+            el.style.right = 'auto';
+            el.style.bottom = 'auto';
+            el.style.margin = '0';
+            if (opts.setWidth !== false) el.style.width = rect.width + 'px';
+            if (opts.setHeight) el.style.height = rect.height + 'px';
+            if (!el.style.zIndex) el.style.zIndex = '30';
+            el._panelInitial = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+
+            const grip = document.createElement('div');
+            grip.className = 'panel-grip';
+            grip.title = 'Drag to move \u00b7 double-click to reset';
+            grip.textContent = '\u283F';
+            grip.style.pointerEvents = 'auto';
+            el.appendChild(grip);
+            grip.addEventListener('pointerdown', (e) => startPanelDrag(e, el));
+            grip.addEventListener('dblclick', () => resetPanel(el));
+
+            if (opts.resizable !== false) {
+                const rz = document.createElement('div');
+                rz.className = 'panel-resize';
+                rz.title = 'Drag to resize';
+                rz.style.pointerEvents = 'auto';
+                el.appendChild(rz);
+                rz.addEventListener('pointerdown', (e) => startPanelResize(e, el, opts));
+            }
+        }
+
+        function startPanelDrag(e, el) {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+
+            const startX = e.clientX, startY = e.clientY;
+            const startLeft = parseFloat(el.style.left) || 0;
+            const startTop = parseFloat(el.style.top) || 0;
+            el.classList.add('panel-interacting');
+
+            const onMove = (ev) => {
+                const minLeft = -el.offsetWidth + 90;
+                const newLeft = Math.min(Math.max(startLeft + ev.clientX - startX, minLeft), window.innerWidth - 70);
+                const newTop = Math.min(Math.max(startTop + ev.clientY - startY, 0), window.innerHeight - 34);
+                el.style.left = newLeft + 'px';
+                el.style.top = newTop + 'px';
+            };
+            const onUp = () => {
+                el.classList.remove('panel-interacting');
+                window.removeEventListener('pointermove', onMove);
+                window.removeEventListener('pointerup', onUp);
+            };
+            window.addEventListener('pointermove', onMove);
+            window.addEventListener('pointerup', onUp);
+        }
+
+        function startPanelResize(e, el, opts) {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+
+            const startX = e.clientX, startY = e.clientY;
+            const startW = el.offsetWidth, startH = el.offsetHeight;
+            const minW = opts.minW || 180, minH = opts.minH || 90;
+            el.classList.add('panel-interacting');
+
+            const onMove = (ev) => {
+                const w = Math.min(Math.max(startW + ev.clientX - startX, minW), window.innerWidth - parseFloat(el.style.left));
+                const h = Math.min(Math.max(startH + ev.clientY - startY, minH), window.innerHeight - parseFloat(el.style.top));
+                el.style.width = w + 'px';
+                el.style.height = h + 'px';
+                if (opts.onResize) opts.onResize(el, w, h);
+            };
+            const onUp = () => {
+                el.classList.remove('panel-interacting');
+                window.removeEventListener('pointermove', onMove);
+                window.removeEventListener('pointerup', onUp);
+            };
+            window.addEventListener('pointermove', onMove);
+            window.addEventListener('pointerup', onUp);
+        }
+
+        function resetPanel(el) {
+            if (!el || !el._panelInitial) return;
+            const r = el._panelInitial;
+            el.style.left = r.left + 'px';
+            el.style.top = r.top + 'px';
+            el.style.width = r.width + 'px';
+            if (el.style.height) el.style.height = r.height + 'px';
+            if (el.id === 'gizmo-panel') syncGizmoPanelSize();
+        }
+
+        function syncGizmoPanelSize() {
+            const panel = document.getElementById('gizmo-panel');
+            const box = document.getElementById('gizmo-box');
+            if (!panel || !box || !gizmoRenderer) return;
+            const size = Math.max(40, Math.min(panel.clientWidth - 16, panel.clientHeight - 16));
+            box.style.width = size + 'px';
+            box.style.height = size + 'px';
+            gizmoRenderer.setSize(size, size, false);
+        }
+
+        function initPanelSystem() {
+            const headerPanels = document.querySelectorAll('header > .cad-panel');
+            if (headerPanels[0]) enableDragResize(headerPanels[0], { resizable: false });
+            if (headerPanels[1]) enableDragResize(headerPanels[1], {});
+            enableDragResize(document.getElementById('cad-studio-panel'), { setHeight: false, minW: 220, minH: 160 });
+            enableDragResize(document.getElementById('panel-inspector'), { setHeight: true, minW: 240, minH: 200 });
+            enableDragResize(document.getElementById('gizmo-panel'), { minW: 120, minH: 70, onResize: () => syncGizmoPanelSize() });
+            enableDragResize(document.getElementById('telemetry-panel'), { minW: 220, minH: 60 });
+            syncGizmoPanelSize();
+        }
+
+        /***********************************************************************
+         * 3D ORIENTATION GIZMO (Bottom-Left Live RGB Axis Triad)
+         ***********************************************************************/
+        function initOrientationGizmo() {
+            const canvas = document.getElementById('gizmo-canvas');
+            gizmoScene = new THREE.Scene();
+            gizmoCamera = new THREE.OrthographicCamera(-2, 2, 2, -2, 0.1, 20);
+
+            gizmoRenderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+            gizmoRenderer.setSize(64, 64);
+            gizmoRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+            const createAxisArrow = (dir, colorHex) => {
+                const group = new THREE.Group();
+                const cylGeo = new THREE.CylinderGeometry(0.09, 0.09, 1.25, 12);
+                cylGeo.translate(0, 0.625, 0);
+                const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+                const shaft = new THREE.Mesh(cylGeo, mat);
+
+                const coneGeo = new THREE.ConeGeometry(0.24, 0.45, 14);
+                coneGeo.translate(0, 1.35, 0);
+                const tip = new THREE.Mesh(coneGeo, mat);
+                group.add(shaft, tip);
+
+                group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+                return group;
+            };
+
+            gizmoScene.add(createAxisArrow(new THREE.Vector3(1, 0, 0), 0xEF4444)); // X Red
+            gizmoScene.add(createAxisArrow(new THREE.Vector3(0, 1, 0), 0x10B981)); // Y Green
+            gizmoScene.add(createAxisArrow(new THREE.Vector3(0, 0, 1), 0x3B82F6)); // Z Blue
+
+            const centerHub = new THREE.Mesh(
+                new THREE.SphereGeometry(0.22, 16, 16),
+                new THREE.MeshBasicMaterial({ color: 0xE2E8F0 })
+            );
+            gizmoScene.add(centerHub);
+        }
+
+        /***********************************************************************
+         * UI EVENT BINDINGS & KEYBOARD SHORTCUTS
+         ***********************************************************************/
+        function bindUIEvents() {
+            // Model Selector Dropdown
+            document.getElementById('model-select').addEventListener('change', (e) => {
+                loadPresetModel(e.target.value);
+            });
+
+            // File Upload Input & Drag-and-Drop
+            document.getElementById('file-upload').addEventListener('change', (e) => {
+                if (e.target.files.length > 0) handleCustomFileUpload(e.target.files[0]);
+            });
+
+            const dropOverlay = document.getElementById('drop-overlay');
+            window.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                dropOverlay.classList.remove('opacity-0');
+            });
+            window.addEventListener('dragleave', (e) => {
+                if (e.relatedTarget === null) dropOverlay.classList.add('opacity-0');
+            });
+            window.addEventListener('drop', (e) => {
+                e.preventDefault();
+                dropOverlay.classList.add('opacity-0');
+                if (e.dataTransfer.files.length > 0) {
+                    handleCustomFileUpload(e.dataTransfer.files[0]);
+                }
+            });
+
+            // Master Slice Toggle
+            const masterToggle = document.getElementById('toggle-slice-master');
+            masterToggle.addEventListener('change', (e) => {
+                setSliceEnabled(e.target.checked);
+            });
+
+            // Quick "Cut in Half (50%)" Button
+            document.getElementById('btn-cut-half').addEventListener('click', () => {
+                setSliceEnabled(true);
+                state.sliceOffsetPercent = 0;
+                state.tiltA = 0;
+                state.tiltB = 0;
+                document.getElementById('slider-slice-offset').value = 0;
+                document.getElementById('slider-tilt-a').value = 0;
+                document.getElementById('slider-tilt-b').value = 0;
+                document.getElementById('tilt-a-readout').textContent = '0.0°';
+                document.getElementById('tilt-b-readout').textContent = '0.0°';
+                updateClippingPlane();
+            });
+
+            // Flip Side Button
+            document.getElementById('btn-flip-side').addEventListener('click', () => {
+                state.flipSide = !state.flipSide;
+                const btn = document.getElementById('btn-flip-side');
+                btn.classList.toggle('border-amber-500/60', state.flipSide);
+                btn.classList.toggle('bg-amber-500/15', state.flipSide);
+                updateClippingPlane();
+            });
+
+            // Axis Selector Buttons (X, Y, Z)
+            document.querySelectorAll('.axis-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    setSliceAxis(btn.dataset.axis);
+                });
+            });
+
+            // Continuous Slice Offset Slider
+            const offsetSlider = document.getElementById('slider-slice-offset');
+            offsetSlider.addEventListener('input', (e) => {
+                if (!state.sliceEnabled) setSliceEnabled(true);
+                state.sliceOffsetPercent = parseFloat(e.target.value);
+                updateClippingPlane();
+            });
+
+            // Quick Offset Ticks (25%, 37.5%, 50%, 62.5%, 75%)
+            document.querySelectorAll('.quick-offset-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    if (!state.sliceEnabled) setSliceEnabled(true);
+                    const val = parseFloat(btn.dataset.offset);
+                    state.sliceOffsetPercent = val;
+                    offsetSlider.value = val;
+                    updateClippingPlane();
+                });
+            });
+
+            // Plane Tilt Sliders (Pitch A & Roll B)
+            const sliderTiltA = document.getElementById('slider-tilt-a');
+            const sliderTiltB = document.getElementById('slider-tilt-b');
+
+            sliderTiltA.addEventListener('input', (e) => {
+                state.tiltA = parseFloat(e.target.value);
+                document.getElementById('tilt-a-readout').textContent = `${state.tiltA.toFixed(1)}°`;
+                updateClippingPlane();
+            });
+
+            sliderTiltB.addEventListener('input', (e) => {
+                state.tiltB = parseFloat(e.target.value);
+                document.getElementById('tilt-b-readout').textContent = `${state.tiltB.toFixed(1)}°`;
+                updateClippingPlane();
+            });
+
+            document.getElementById('btn-reset-tilt').addEventListener('click', () => {
+                state.tiltA = 0;
+                state.tiltB = 0;
+                sliderTiltA.value = 0;
+                sliderTiltB.value = 0;
+                document.getElementById('tilt-a-readout').textContent = '0.0°';
+                document.getElementById('tilt-b-readout').textContent = '0.0°';
+                updateClippingPlane();
+            });
+
+            // Cap Style Selector (Amber Hatch, Part Hatch, Solid Fill)
+            document.querySelectorAll('.cap-style-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.capStyle = btn.dataset.capstyle;
+                    document.querySelectorAll('.cap-style-btn').forEach(b => {
+                        const active = b.dataset.capstyle === state.capStyle;
+                        b.className = active
+                            ? 'cap-style-btn py-1 px-1.5 rounded text-[11px] font-medium bg-amber-500/20 text-amber-300 border border-amber-500/40 transition'
+                            : 'cap-style-btn py-1 px-1.5 rounded text-[11px] font-medium text-slate-400 hover:text-slate-200 border border-transparent transition';
+                    });
+                    updateClippingPlane();
+                });
+            });
+
+            // Visual Toggles (Plane Helper, Stencil Cap, Backface Tint)
+            document.getElementById('chk-plane-helper').addEventListener('change', (e) => {
+                state.showPlaneHelper = e.target.checked;
+                updateClippingPlane();
+            });
+
+            document.getElementById('chk-stencil-cap').addEventListener('change', (e) => {
+                state.showStencilCap = e.target.checked;
+                syncPartVisibility();
+            });
+
+            document.getElementById('chk-backface-tint').addEventListener('change', (e) => {
+                state.highlightBackfaces = e.target.checked;
+                state.parts.forEach(p => {
+                    if (p.originalMaterial.userData.highlightBackfaces) {
+                        p.originalMaterial.userData.highlightBackfaces.value = state.highlightBackfaces ? 1.0 : 0.0;
+                    }
+                });
+            });
+
+            // View Mode Buttons
+            document.querySelectorAll('.view-mode-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    applyViewMode(btn.dataset.viewmode);
+                });
+            });
+
+            // Explode Assembly Slider & Top Bar Button
+            const explodeSlider = document.getElementById('slider-explode');
+            explodeSlider.addEventListener('input', (e) => {
+                const val = parseFloat(e.target.value);
+                document.getElementById('explode-readout').textContent = `${Math.round(val)}%`;
+                applyExplodeView(val / 100);
+            });
+
+            document.getElementById('btn-explode-toggle').addEventListener('click', () => {
+                const nextFactor = state.explodeFactor > 0.1 ? 0 : 0.65;
+                explodeSlider.value = Math.round(nextFactor * 100);
+                document.getElementById('explode-readout').textContent = `${Math.round(nextFactor * 100)}%`;
+                applyExplodeView(nextFactor);
+            });
+
+            document.getElementById('btn-show-all-parts').addEventListener('click', () => {
+                state.parts.forEach(p => p.visible = true);
+                renderPartsHierarchyUI();
+                syncPartVisibility();
+            });
+
+            // Grid Toggle
+            const btnGrid = document.getElementById('btn-grid-toggle');
+            btnGrid.addEventListener('click', () => {
+                state.showGrid = !state.showGrid;
+                gridHelper.visible = state.showGrid;
+                btnGrid.className = state.showGrid
+                    ? 'px-2.5 py-1 rounded-lg text-xs font-medium bg-cyan-500/15 text-cyan-300 border border-cyan-500/40 transition flex items-center gap-1'
+                    : 'px-2.5 py-1 rounded-lg text-xs font-medium text-slate-300 hover:text-white bg-slate-800/70 border border-slate-700/80 transition flex items-center gap-1';
+            });
+
+            // Dimensions / Bounding Box Toggle
+            const btnBBox = document.getElementById('btn-bbox-toggle');
+            btnBBox.addEventListener('click', () => {
+                state.showBBox = !state.showBBox;
+                bboxHelperGroup.visible = state.showBBox;
+                btnBBox.className = state.showBBox
+                    ? 'px-2.5 py-1 rounded-lg text-xs font-medium bg-cyan-500/15 text-cyan-300 border border-cyan-500/40 transition flex items-center gap-1'
+                    : 'px-2.5 py-1 rounded-lg text-xs font-medium text-slate-300 hover:text-white bg-slate-800/70 border border-slate-700/80 transition flex items-center gap-1';
+            });
+
+            // Point-to-Point Caliper Toggle
+            const btnCaliper = document.getElementById('btn-caliper-toggle');
+            btnCaliper.addEventListener('click', () => {
+                state.caliperMode = !state.caliperMode;
+                document.getElementById('caliper-banner').classList.toggle('hidden', !state.caliperMode);
+                btnCaliper.className = state.caliperMode
+                    ? 'px-2.5 py-1 rounded-lg text-xs font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/50 transition flex items-center gap-1'
+                    : 'px-2.5 py-1 rounded-lg text-xs font-medium text-slate-300 hover:text-white bg-slate-800/70 border border-slate-700/80 transition flex items-center gap-1';
+                if (!state.caliperMode) clearCaliperPoints();
+            });
+
+            document.getElementById('btn-clear-caliper').addEventListener('click', clearCaliperPoints);
+            renderer.domElement.addEventListener('pointerdown', (e) => {
+                if (e.button === 0 && state.caliperMode) {
+                    handleViewportClickForCaliper(e);
+                }
+            });
+
+            // Camera Preset Buttons (ISO, FRONT, TOP, RIGHT)
+            document.querySelectorAll('.cam-preset-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const preset = btn.dataset.cam;
+                    const d = 240;
+                    controls.target.set(0, 0, 0);
+                    if (preset === 'iso') camera.position.set(175, 130, 195);
+                    else if (preset === 'front') camera.position.set(0, 0, d);
+                    else if (preset === 'top') camera.position.set(0, d, 0.01);
+                    else if (preset === 'right') camera.position.set(d, 0, 0);
+                    controls.update();
+                });
+            });
+
+            // Reset All Button
+            document.getElementById('btn-reset-all').addEventListener('click', () => {
+                camera.position.set(175, 130, 195);
+                controls.target.set(0, 0, 0);
+                controls.update();
+                applyExplodeView(0);
+                explodeSlider.value = 0;
+                document.getElementById('explode-readout').textContent = '0%';
+                applyViewMode('solid');
+            });
+
+            // Keyboard Shortcuts
+            window.addEventListener('keydown', (e) => {
+                if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+                const key = e.key.toLowerCase();
+                if (key === 'c') {
+                    setSliceEnabled(!state.sliceEnabled);
+                } else if (key === 'f') {
+                    document.getElementById('btn-flip-side').click();
+                } else if (key === 'x' || key === 'y' || key === 'z') {
+                    setSliceAxis(key);
+                } else if (key === ' ') {
+                    e.preventDefault();
+                    document.getElementById('btn-cut-half').click();
+                } else if (key === 'g') {
+                    document.getElementById('btn-grid-toggle').click();
+                }
+            });
+        }
+
+        function setSliceEnabled(enabled) {
+            state.sliceEnabled = enabled;
+            document.getElementById('toggle-slice-master').checked = enabled;
+            const label = document.getElementById('slice-toggle-label');
+            const dot = document.getElementById('slice-status-dot');
+            const body = document.getElementById('slice-controls-body');
+
+            if (enabled) {
+                label.textContent = 'ACTIVE';
+                label.className = 'text-[11px] font-mono font-semibold text-amber-400';
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_8px_#F59E0B]';
+                body.classList.remove('opacity-40');
+            } else {
+                label.textContent = 'OFF';
+                label.className = 'text-[11px] font-mono font-semibold text-slate-500';
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-slate-600';
+                body.classList.add('opacity-40');
+            }
+            updateClippingPlane();
+        }
+
+        function setSliceAxis(axis) {
+            state.sliceAxis = axis;
+            const styles = {
+                x: 'axis-btn py-1.5 rounded-lg font-mono text-xs font-bold transition flex items-center justify-center gap-1.5 bg-red-500/20 text-red-400 border border-red-500/40',
+                y: 'axis-btn py-1.5 rounded-lg font-mono text-xs font-bold transition flex items-center justify-center gap-1.5 bg-emerald-500/20 text-emerald-400 border border-emerald-500/40',
+                z: 'axis-btn py-1.5 rounded-lg font-mono text-xs font-bold transition flex items-center justify-center gap-1.5 bg-blue-500/20 text-blue-400 border border-blue-500/40'
+            };
+            const inactiveStyle = 'axis-btn py-1.5 rounded-lg font-mono text-xs font-bold text-slate-400 hover:text-slate-200 transition flex items-center justify-center gap-1.5 border border-transparent';
+
+            document.querySelectorAll('.axis-btn').forEach(btn => {
+                const a = btn.dataset.axis;
+                btn.className = (a === axis) ? styles[a] : inactiveStyle;
+            });
+            updateClippingPlane();
+        }
+
+        // --- Window Resize Handler ---
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // --- Main Animation & Render Loop ---
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+
+            // Render Main CAD Viewport
+            renderer.render(scene, camera);
+
+            // Sync & Render 3D Orientation Gizmo
+            gizmoCamera.position.copy(camera.position).sub(controls.target).setLength(4.2);
+            gizmoCamera.lookAt(0, 0, 0);
+            gizmoRenderer.render(gizmoScene, gizmoCamera);
+
+            // Update 3D Floating Dimension & Caliper Labels
+            updateFloatingLabels();
+        }
+
+        // Start Application on Window Load
+        window.onload = init;
+    </script>
+</body>
+</html>
