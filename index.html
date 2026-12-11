@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>sectio — STL viewer editor</title>
+  <link rel="stylesheet" href="./src/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app">
+    <header id="topbar">
+      <span id="logo">sectio</span>
+      <input type="file" id="stl-file" accept=".stl" hidden />
+      <button id="btn-open" title="Open an STL file">Open STL</button>
+      <span class="spacer"></span>
+      <button id="btn-sketch" title="Toggle sketch mode (S)">Sketch Mode</button>
+      <div id="plane-select" class="hidden" role="group" aria-label="Sketch plane">
+        <span class="label">Plane</span>
+        <button data-plane="XY" class="plane-btn active">XY</button>
+        <button data-plane="XZ" class="plane-btn">XZ</button>
+        <button data-plane="YZ" class="plane-btn">YZ</button>
+      </div>
+    </header>
+
+    <aside id="toolbar" class="hidden" aria-label="Sketch tools">
+      <button class="tool" data-tool="select" title="Select / orbit (Esc)">
+        <span class="glyph">&#8599;</span>Select
+      </button>
+      <button class="tool" data-tool="line" title="Polyline (L)">
+        <span class="glyph">&#8725;</span>Line
+      </button>
+      <button class="tool" data-tool="circle" title="Circle: center then radius (C)">
+        <span class="glyph">&#9675;</span>Circle
+      </button>
+      <button class="tool" data-tool="rectangle" title="Rectangle: two corners (R)">
+        <span class="glyph">&#9633;</span>Rectangle
+      </button>
+      <button class="tool" data-tool="polygon" title="Polygon: click vertices, Enter closes (P)">
+        <span class="glyph">&#11041;</span>Polygon
+      </button>
+      <button class="tool" data-tool="arc" title="Arc: start, end, point on arc (A)">
+        <span class="glyph">&#8960;</span>Arc
+      </button>
+      <button class="tool" data-tool="ellipse" title="Ellipse: center, then corner of bounding box (E)">
+        <span class="glyph">&#9711;</span>Ellipse
+      </button>
+      <div class="toolbar-divider"></div>
+      <button id="btn-undo" title="Undo last point / entity (Ctrl+Z)">Undo</button>
+      <button id="btn-clear" title="Clear all sketches">Clear</button>
+      <label id="snap-toggle" title="Snap cursor to grid">
+        <input type="checkbox" id="chk-snap" checked /> Snap
+      </label>
+      <div class="toolbar-divider"></div>
+      <div id="extrude-row">
+        <input type="number" id="extrude-depth" min="0.1" step="1" value="10" title="Extrusion depth" />
+        <button id="btn-extrude" title="Extrude closed shapes (circle, rectangle, polygon, ellipse) into solids along the plane normal">Extrude</button>
+      </div>
+    </aside>
+
+    <main id="viewport"></main>
+
+    <footer id="status">
+      <span id="status-hint">Open an STL file or start sketching.</span>
+      <span id="status-coords"></span>
+    </footer>
+  </div>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
