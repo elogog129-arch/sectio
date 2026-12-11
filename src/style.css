@@ -114,6 +114,23 @@ button.active,
   cursor: pointer;
 }
 
+#extrude-row {
+  display: flex;
+  gap: 4px;
+}
+
+#extrude-depth {
+  width: 52px;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 6px;
+  font: inherit;
+}
+
+#btn-extrude { flex: 1; }
+
 #viewport {
   position: relative;
   flex: 1;

@@ -14,6 +14,8 @@ const toolbar = document.getElementById("toolbar");
 const btnUndo = document.getElementById("btn-undo");
 const btnClear = document.getElementById("btn-clear");
 const chkSnap = document.getElementById("chk-snap");
+const btnExtrude = document.getElementById("btn-extrude");
+const extrudeDepth = document.getElementById("extrude-depth");
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x16181c);
@@ -149,6 +151,54 @@ toolbar.querySelectorAll(".tool").forEach((btn) => {
 btnUndo.addEventListener("click", () => sketch.undo());
 btnClear.addEventListener("click", () => sketch.clear());
 chkSnap.addEventListener("change", () => sketch.setSnap(chkSnap.checked));
+
+const EXTRUDE_BASIS = {
+  XY: { map: (u, v) => [u, v], ex: [1, 0, 0], ey: [0, 1, 0], ez: [0, 0, 1] },
+  XZ: { map: (u, v) => [v, u], ex: [0, 0, 1], ey: [1, 0, 0], ez: [0, 1, 0] },
+  YZ: { map: (u, v) => [u, v], ex: [0, 1, 0], ey: [0, 0, 1], ez: [1, 0, 0] },
+};
+
+const solidMaterial = new THREE.MeshStandardMaterial({ color: 0xffb454, metalness: 0.1, roughness: 0.6 });
+
+function ensureCCW(pts) {
+  let area = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    area += a[0] * b[1] - b[0] * a[1];
+  }
+  return area < 0 ? pts.slice().reverse() : pts;
+}
+
+function extrudeSketch() {
+  const loops = sketch.getClosedLoops();
+  if (loops.length === 0) {
+    statusHint.textContent = "Nothing to extrude — draw a circle, rectangle, polygon, or ellipse first.";
+    return;
+  }
+  const depth = Math.max(parseFloat(extrudeDepth.value) || 0, 0.1);
+  const spec = EXTRUDE_BASIS[sketch.planeName];
+  const basis = new THREE.Matrix4().makeBasis(
+    new THREE.Vector3(...spec.ex),
+    new THREE.Vector3(...spec.ey),
+    new THREE.Vector3(...spec.ez)
+  );
+  loops.forEach((loop) => {
+    const shape = new THREE.Shape(
+      ensureCCW(loop).map(([u, v]) => {
+        const [sx, sy] = spec.map(u, v);
+        return new THREE.Vector2(sx, sy);
+      })
+    );
+    const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false });
+    geo.applyMatrix4(basis);
+    const mesh = new THREE.Mesh(geo, solidMaterial);
+    mesh.name = `extrusion-${modelGroup.children.length}`;
+    modelGroup.add(mesh);
+  });
+  statusHint.textContent = `Extruded ${loops.length} shape${loops.length > 1 ? "s" : ""} to depth ${depth} along the ${sketch.planeName} plane normal.`;
+}
+
+btnExtrude.addEventListener("click", extrudeSketch);
 
 window.addEventListener("keydown", (e) => {
   const target = e.target;

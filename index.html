@@ -49,12 +49,20 @@
       <button class="tool" data-tool="arc" title="Arc: start, end, point on arc (A)">
         <span class="glyph">&#8960;</span>Arc
       </button>
+      <button class="tool" data-tool="ellipse" title="Ellipse: center, then corner of bounding box (E)">
+        <span class="glyph">&#9711;</span>Ellipse
+      </button>
       <div class="toolbar-divider"></div>
       <button id="btn-undo" title="Undo last point / entity (Ctrl+Z)">Undo</button>
       <button id="btn-clear" title="Clear all sketches">Clear</button>
       <label id="snap-toggle" title="Snap cursor to grid">
         <input type="checkbox" id="chk-snap" checked /> Snap
       </label>
+      <div class="toolbar-divider"></div>
+      <div id="extrude-row">
+        <input type="number" id="extrude-depth" min="0.1" step="1" value="10" title="Extrusion depth" />
+        <button id="btn-extrude" title="Extrude closed shapes (circle, rectangle, polygon, ellipse) into solids along the plane normal">Extrude</button>
+      </div>
     </aside>
 
     <main id="viewport"></main>

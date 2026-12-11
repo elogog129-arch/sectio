@@ -1,12 +1,16 @@
 import * as THREE from "three";
 
-export const SKETCH_TOOLS = ["select", "line", "circle", "rectangle", "polygon", "arc"];
+export const SKETCH_TOOLS = ["select", "line", "circle", "rectangle", "polygon", "arc", "ellipse"];
+
+export const CLOSED_TYPES = ["circle", "rectangle", "polygon", "ellipse"];
 
 const SNAP_STEP = 1;
 const LIFT_EPSILON = 0.02;
 const ARC_SEGMENTS = 48;
 const PREVIEW_COLOR = 0xffd166;
 const SKETCH_COLOR = 0x4da3ff;
+const SELECTED_COLOR = 0xffa94d;
+const PICK_RATIO = 0.015;
 
 const PLANES = {
   XY: { u: "x", v: "y", n: new THREE.Vector3(0, 0, 1) },
@@ -15,12 +19,13 @@ const PLANES = {
 };
 
 const TOOL_STEPS = {
-  select: ["Click entities to inspect, orbit with right mouse"],
+  select: ["Click an entity to select it", "Drag to move, Del to delete, Esc to deselect"],
   line: ["Click to add line vertices", "Enter or double-click to finish, Esc to cancel"],
   circle: ["Click to set the center", "Click again to set the radius"],
   rectangle: ["Click to set the first corner", "Click again to set the opposite corner"],
   polygon: ["Click to add vertices", "Enter or double-click to close the polygon (3+ points)"],
   arc: ["Click the arc start point", "Click the arc end point", "Click a third point on the arc"],
+  ellipse: ["Click to set the center", "Click again to set the bounding-box corner"],
 };
 
 function circleFrom3Points(a, b, c) {
@@ -56,6 +61,11 @@ export class SketchManager {
     this.snap = true;
     this.entities = [];
     this.current = null;
+    this.selectedIndex = -1;
+    this.dragging = false;
+    this.dragOrig = null;
+    this.dragStartRaw = null;
+    this.hoverRaw = null;
 
     this.group = new THREE.Group();
     this.group.name = "sketches";
@@ -73,11 +83,13 @@ export class SketchManager {
     this._onPointerMove = (e) => this.handlePointerMove(e);
     this._onPointerDown = (e) => this.handlePointerDown(e);
     this._onDoubleClick = () => this.handleDoubleClick();
+    this._onPointerUp = () => this.stopDrag();
     this._onKeyDown = (e) => this.handleKeyDown(e);
 
     domElement.addEventListener("pointermove", this._onPointerMove);
     domElement.addEventListener("pointerdown", this._onPointerDown);
     domElement.addEventListener("dblclick", this._onDoubleClick);
+    domElement.addEventListener("pointerup", this._onPointerUp);
     window.addEventListener("keydown", this._onKeyDown);
   }
 
@@ -92,6 +104,7 @@ export class SketchManager {
 
   setTool(tool) {
     if (!SKETCH_TOOLS.includes(tool)) return;
+    this.stopDrag();
     this.cancelCurrent();
     this.tool = tool;
     this.updateHint();
@@ -126,6 +139,7 @@ export class SketchManager {
     }
     if (this.entities.length > 0) {
       this.entities.pop();
+      this.clampSelection();
       this.redraw();
     }
   }
@@ -133,6 +147,18 @@ export class SketchManager {
   clear() {
     this.cancelCurrent();
     this.entities = [];
+    this.selectedIndex = -1;
+    this.redraw();
+  }
+
+  clampSelection() {
+    if (this.selectedIndex >= this.entities.length) this.selectedIndex = this.entities.length - 1;
+  }
+
+  deleteSelected() {
+    if (this.selectedIndex < 0) return;
+    this.entities.splice(this.selectedIndex, 1);
+    this.clampSelection();
     this.redraw();
   }
 
@@ -145,6 +171,15 @@ export class SketchManager {
     if (!this.enabled) return;
     const p = this.pointOnPlane(event);
     if (!p) return;
+    this.hoverRaw = p;
+    if (this.dragging) {
+      const du = p[0] - this.dragStartRaw[0];
+      const dv = p[1] - this.dragStartRaw[1];
+      const entity = this.entities[this.selectedIndex];
+      if (entity) entity.points = this.dragOrig.map((q) => [q[0] + du, q[1] + dv]);
+      this.redraw();
+      return;
+    }
     this.hover2D = this.snap ? [Math.round(p[0] / SNAP_STEP) * SNAP_STEP, Math.round(p[1] / SNAP_STEP) * SNAP_STEP] : [p[0], p[1]];
     this.moveCursor();
     if (this.onCoords) this.onCoords(this.formatPoint(this.hover2D));
@@ -152,7 +187,18 @@ export class SketchManager {
   }
 
   handlePointerDown(event) {
-    if (!this.enabled || event.button !== 0 || this.tool === "select") return;
+    if (!this.enabled || event.button !== 0) return;
+    if (this.tool === "select") {
+      const hit = this.hitTest(this.hoverRaw);
+      if (hit >= 0) {
+        this.selectedIndex = hit;
+        this.startDrag();
+      } else {
+        this.selectedIndex = -1;
+      }
+      this.redraw();
+      return;
+    }
     if (!this.hover2D) return;
     const pt = [this.hover2D[0], this.hover2D[1]];
 
@@ -162,6 +208,7 @@ export class SketchManager {
 
     if (c.type === "circle" && c.points.length === 2) this.finishCurrent();
     else if (c.type === "rectangle" && c.points.length === 2) this.finishCurrent();
+    else if (c.type === "ellipse" && c.points.length === 2) this.finishCurrent();
     else if (c.type === "arc" && c.points.length === 3) this.finishCurrent();
     else if (c.type === "line" && c.points.length === 1) { /* awaiting next vertex */ }
     this.updateHint();
@@ -180,7 +227,15 @@ export class SketchManager {
     if (!this.enabled) return;
     if (event.key === "Escape") {
       if (this.current) this.cancelCurrent();
-      else this.setTool("select");
+      else if (this.selectedIndex >= 0) {
+        this.selectedIndex = -1;
+        this.redraw();
+      } else this.setTool("select");
+      return;
+    }
+    if ((event.key === "Delete" || event.key === "Backspace") && this.selectedIndex >= 0) {
+      event.preventDefault();
+      this.deleteSelected();
       return;
     }
     if (event.key === "Enter") {
@@ -196,7 +251,7 @@ export class SketchManager {
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const map = { l: "line", c: "circle", r: "rectangle", p: "polygon", a: "arc", s: "select" };
+    const map = { l: "line", c: "circle", r: "rectangle", p: "polygon", a: "arc", e: "ellipse", s: "select" };
     const tool = map[event.key.toLowerCase()];
     if (tool) this.setTool(tool);
   }
@@ -204,7 +259,7 @@ export class SketchManager {
   finishCurrent() {
     if (!this.current) return;
     const c = this.current;
-    const min = { line: 2, polygon: 3, circle: 2, rectangle: 2, arc: 3 };
+    const min = { line: 2, polygon: 3, circle: 2, rectangle: 2, arc: 3, ellipse: 2 };
     if (c.points.length >= (min[c.type] ?? 1)) {
       this.entities.push(c);
     }
@@ -242,29 +297,40 @@ export class SketchManager {
     return v;
   }
 
-  polylinePoints2D(entity) {
+  loop2D(entity) {
     const pts = entity.points;
     switch (entity.type) {
       case "line":
       case "polygon":
-        return entity.type === "polygon" ? [...pts, pts[0]] : pts;
+        return pts.map((p) => [p[0], p[1]]);
       case "rectangle": {
         const [a, b] = pts;
-        return [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]], [a[0], a[1]]];
+        return [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]];
       }
       case "circle": {
         const [center, edge] = pts;
         const r = Math.hypot(edge[0] - center[0], edge[1] - center[1]);
         const out = [];
-        for (let i = 0; i <= 64; i++) {
+        for (let i = 0; i < 64; i++) {
           const t = (i / 64) * Math.PI * 2;
           out.push([center[0] + r * Math.cos(t), center[1] + r * Math.sin(t)]);
         }
         return out;
       }
+      case "ellipse": {
+        const [center, corner] = pts;
+        const rx = Math.abs(corner[0] - center[0]);
+        const ry = Math.abs(corner[1] - center[1]);
+        const out = [];
+        for (let i = 0; i < 64; i++) {
+          const t = (i / 64) * Math.PI * 2;
+          out.push([center[0] + rx * Math.cos(t), center[1] + ry * Math.sin(t)]);
+        }
+        return out;
+      }
       case "arc": {
         const circ = circleFrom3Points(pts[0], pts[1], pts[2]);
-        if (!circ) return pts;
+        if (!circ) return pts.map((p) => [p[0], p[1]]);
         const out = [];
         for (let i = 0; i <= ARC_SEGMENTS; i++) {
           const t = circ.a0 + (i / ARC_SEGMENTS) * circ.span;
@@ -273,16 +339,65 @@ export class SketchManager {
         return out;
       }
       default:
-        return pts;
+        return pts.map((p) => [p[0], p[1]]);
     }
+  }
+
+  polylinePoints2D(entity) {
+    const pts = this.loop2D(entity);
+    if (CLOSED_TYPES.includes(entity.type) && pts.length > 0) return [...pts, pts[0]];
+    return pts;
+  }
+
+  getClosedLoops() {
+    return this.entities
+      .filter((e) => CLOSED_TYPES.includes(e.type))
+      .map((e) => this.loop2D(e))
+      .filter((pts) => pts.length >= 3);
+  }
+
+  pickThreshold() {
+    const ref = this.hoverRaw ? this.to3D(this.hoverRaw, 0) : this.controls.target;
+    return this.camera.position.distanceTo(ref) * PICK_RATIO;
+  }
+
+  pointToSegmentDist(p, a, b) {
+    const abx = b[0] - a[0], aby = b[1] - a[1];
+    const apx = p[0] - a[0], apy = p[1] - a[1];
+    const lenSq = abx * abx + aby * aby;
+    const t = lenSq > 1e-12 ? Math.max(0, Math.min(1, (apx * abx + apy * aby) / lenSq)) : 0;
+    return Math.hypot(p[0] - (a[0] + t * abx), p[1] - (a[1] + t * aby));
+  }
+
+  hitTest(p) {
+    if (!p) return -1;
+    const threshold = this.pickThreshold();
+    for (let i = this.entities.length - 1; i >= 0; i--) {
+      const pts = this.polylinePoints2D(this.entities[i]);
+      for (let j = 0; j < pts.length - 1; j++) {
+        if (this.pointToSegmentDist(p, pts[j], pts[j + 1]) <= threshold) return i;
+      }
+    }
+    return -1;
+  }
+
+  startDrag() {
+    const entity = this.entities[this.selectedIndex];
+    if (!entity || !this.hoverRaw) return;
+    this.dragging = true;
+    this.dragOrig = entity.points.map((p) => [p[0], p[1]]);
+    this.dragStartRaw = [this.hoverRaw[0], this.hoverRaw[1]];
+  }
+
+  stopDrag() {
+    this.dragging = false;
+    this.dragOrig = null;
+    this.dragStartRaw = null;
   }
 
   updatePreview() {
     if (!this.current || !this.hover2D) return;
     const preview = { type: this.current.type, points: [...this.current.points, this.hover2D] };
-    if (this.current.type === "polygon" && this.current.points.length >= 3) {
-      preview.points = [...this.current.points, this.hover2D, this.current.points[0]];
-    }
     this.drawPreview(this.polylinePoints2D(preview));
   }
 
@@ -327,7 +442,8 @@ export class SketchManager {
       }
     }
     this.entities.forEach((entity, i) => {
-      const obj = this.makeLineObject(this.polylinePoints2D(entity), SKETCH_COLOR);
+      const color = i === this.selectedIndex ? SELECTED_COLOR : SKETCH_COLOR;
+      const obj = this.makeLineObject(this.polylinePoints2D(entity), color);
       if (obj) {
         obj.name = `entity-${i}`;
         obj.userData.entity = entity;
@@ -401,17 +517,19 @@ export class SketchManager {
       return;
     }
     const steps = TOOL_STEPS[this.tool] ?? [];
+    const selected = this.selectedIndex >= 0 ? ` — entity ${this.selectedIndex + 1} selected` : "";
     const base = `${this.planeName} plane — ` + steps.join(" → ");
     const progress = this.current
       ? ` (${this.current.points.length} point${this.current.points.length > 1 ? "s" : ""} placed)`
       : "";
-    this.onStatus?.(base + progress);
+    this.onStatus?.(base + progress + selected);
   }
 
   dispose() {
     this.domElement.removeEventListener("pointermove", this._onPointerMove);
     this.domElement.removeEventListener("pointerdown", this._onPointerDown);
     this.domElement.removeEventListener("dblclick", this._onDoubleClick);
+    this.domElement.removeEventListener("pointerup", this._onPointerUp);
     window.removeEventListener("keydown", this._onKeyDown);
     this.destroyGrid();
     this.destroyCursor();
